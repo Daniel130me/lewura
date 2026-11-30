@@ -1,0 +1,297 @@
+// Lewura database schema (Neon Postgres via Prisma).
+//
+// Conventions:
+// - Money is whole Naira (Int). The prototype never used kobo; rounding is
+//   done once in the pricing engine, not in the schema.
+// - Listing photos are a JSON array of {url} (seeded/external) or {key}
+//   (R2 object). Uploads are tracked in StoredObject.
+// - Listing status flow: DRAFT → PENDING → ACTIVE (verification), REJECTED
+//   and SUSPENDED exist for the verification console.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // pooled (PgBouncer) — runtime queries
+  directUrl = env("DATABASE_DIRECT_URL") // direct — migrations & seed
+}
+
+enum ListingType {
+  STAY
+  SERVICE
+}
+
+enum ListingStatus {
+  DRAFT
+  PENDING
+  ACTIVE
+  REJECTED
+  SUSPENDED
+}
+
+// Stay bookings go PENDING_PAYMENT → PAID (or CANCELLED).
+// Service bookings are requests: REQUESTED → CONFIRMED / DECLINED.
+enum BookingStatus {
+  PENDING_PAYMENT
+  PAID
+  REQUESTED
+  CONFIRMED
+  DECLINED
+  CANCELLED
+}
+
+enum BookingKind {
+  STAY
+  SERVICE
+}
+
+enum PaymentMethod {
+  CARD
+  BANK_TRANSFER
+}
+
+// SIMULATED_PAID — no payment provider is connected yet (prototype parity).
+// See the "simulated implementations" section of the README.
+enum PaymentStatus {
+  SIMULATED_PAID
+  FAILED
+}
+
+enum DiscountKind {
+  NONE
+  NEW_LISTING // 20% off the guest's first 3 bookings on this listing
+  WEEKLY // 8% for stays of 7 nights or more
+  MONTHLY // 15% for stays of 28 nights or more
+}
+
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  emailVerifiedAt DateTime?
+  passwordHash    String? // null until the "create password" step completes
+  firstName       String?
+  lastName        String?
+  country         String?
+  phone           String?
+  dob             DateTime?
+  // NIN — the raw number is never stored. We keep a peppered SHA-256 hash
+  // (integrity/dupe check) and the last 3 digits (display). See lib/nin.ts.
+  ninHash       String?
+  ninLast3      String?
+  ninVerifiedAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  listings        Listing[]
+  bookings        Booking[]
+  storedObjects   StoredObject[]
+  verifications   EmailVerification[]
+  wishlist        WishlistItem[]
+  reviews         Review[]
+
+  @@index([email])
+}
+
+model EmailVerification {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash   String // SHA-256 of the 6-digit code (peppered)
+  purpose    String    @default("SIGNUP")
+  expiresAt  DateTime
+  consumedAt DateTime?
+  attempts   Int       @default(0)
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Listing {
+  id           String       @id @default(cuid())
+  hostId       String
+  host         User         @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  type         ListingType  @default(STAY)
+  status       ListingStatus @default(DRAFT)
+
+  // Core content
+  title        String   @db.VarChar(60)
+  description  String   @db.Text
+  city         String // Lekki | Victoria Island | Ikeja
+  address      String // private — only revealed to guests with a booking
+  propertyType String // Apartment | Penthouse | Villa | Studio | Townhouse | Loft
+
+  // Capacity (wizard: "Tell us about your apartment")
+  bedrooms    Int     @default(1)
+  beds        Int     @default(1)
+  bathrooms   Int     @default(1)
+  maxGuests   Int     @default(2)
+  bedroomLock Boolean @default(false)
+
+  // Amenities (fixed vocabulary, see validators/limits.ts)
+  amenities String[]
+
+  // House rules (wizard: rules step)
+  petsAllowed     Boolean @default(true)
+  smokingAllowed  Boolean @default(false)
+  partiesAllowed  Boolean @default(false)
+  kidsAllowed     Boolean @default(true)
+  quietFrom       String? // "22:00" when quiet hours are set
+  quietTo         String?
+  additionalRules String?
+
+  // Safety disclosures (wizard: safety step)
+  safetyCamera  Boolean @default(false)
+  safetyWeapons Boolean @default(false)
+  safetyNoise   Boolean @default(false)
+
+  // Media — JSON array: [{url: "..."}] (external) or [{key: "..."}] (R2)
+  photos Json
+
+  // Pricing (see src/lib/pricing.ts)
+  pricePerNight      Int
+  cautionFee         Int           @default(0) // refundable, held separately
+  weekendPrice       Int? // absolute nightly price for Fri/Sat nights when set
+  agentCommissionPct Int           @default(0) // stored only — no payout engine yet (flagged)
+  discount           DiscountKind  @default(NONE)
+
+  // Verification evidence (private to host + Lewura admins)
+  utilityBill           Json? // {type, key?, fileName}
+  idVerified            Boolean @default(false) // "auth" check
+  walkthroughVerified   Boolean @default(false) // "walk" check
+  locationVerified      Boolean @default(false) // "loc" check
+  verificationHistory   Json? // [{at, actor, action, from, to, reason}]
+  verifiedAt            DateTime?
+
+  // Cached aggregates (kept in sync on review writes; seeds are illustrative)
+  rating      Float?
+  reviewCount Int     @default(0)
+  featured    Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  bookings Booking[]
+  reviews  Review[]
+  wishlist WishlistItem[]
+
+  @@index([status, type])
+  @@index([city])
+  @@index([hostId])
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  listingId String
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  guestId   String?
+  guest     User?    @relation(fields: [guestId], references: [id], onDelete: SetNull)
+  guestName String // display name; seeded reviews have no real guest account
+  rating    Int // 1..5
+  comment   String?
+  createdAt DateTime @default(now())
+
+  @@index([listingId])
+}
+
+model Provider {
+  id          String   @id @default(cuid())
+  name        String
+  category    Int // index into the fixed category list (see validators/limits.ts)
+  areas       String[]
+  price       Int? // null = quote-only (e.g. security services)
+  unit        String // trip | day | meal | quote
+  autoConfirm Boolean  @default(false) // instant confirmation
+  opens       String // "05:00"
+  closes      String // "23:59"
+  days        Int[] // 0 = Sunday … 6 = Saturday
+  active      Boolean  @default(true)
+
+  bookings Booking[]
+
+  @@index([category])
+}
+
+model Booking {
+  id   String @id @default(cuid())
+  code String @unique // public reference, "LW-XXXXXX"
+  kind BookingKind @default(STAY)
+
+  guestId String
+  guest   User    @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  // Stay booking target (mutually exclusive with providerId)
+  listingId String?
+  listing   Listing? @relation(fields: [listingId], references: [id], onDelete: SetNull)
+
+  // Service booking target
+  providerId String?
+  provider   Provider? @relation(fields: [providerId], references: [id], onDelete: SetNull)
+
+  // Stay schedule
+  checkIn  DateTime?
+  checkOut DateTime?
+  nights   Int?
+  adults   Int       @default(1)
+  children Int       @default(0)
+  pets     Int       @default(0)
+  addOns   Json? // [{id, name, price, unit, instant}] snapshot
+
+  // Service schedule
+  scheduledDate DateTime?
+  scheduledTime String?
+
+  // Price snapshot produced by lib/pricing.ts — the backend is the single
+  // source of truth for amounts; the frontend never computes totals.
+  breakdown   Json
+  totalAmount Int
+  status      BookingStatus @default(PENDING_PAYMENT)
+
+  payment Payment?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([guestId])
+  @@index([listingId])
+  @@index([providerId])
+}
+
+model Payment {
+  id        String        @id @default(cuid())
+  bookingId String        @unique
+  booking   Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  method    PaymentMethod
+  status    PaymentStatus
+  amount    Int
+  reference String        @unique // PAY-…, returned to the guest
+
+  createdAt DateTime @default(now())
+}
+
+model WishlistItem {
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listingId String
+  listing   Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, listingId])
+}
+
+// Every object uploaded to R2 is registered here first: presigned GETs are
+// only issued for keys we know, and private kinds (bills, IDs) are access-
+// checked against the uploader.
+model StoredObject {
+  id          String   @id @default(cuid())
+  key         String   @unique // server-generated: "<kind>/<date>/<uuid>.<ext>"
+  kind        String // LISTING_PHOTO | UTILITY_BILL | ID_DOC
+  contentType String
+  sizeBytes   Int? // unknown at presign time; R2 does not report PUT size (flagged)
+  uploaderId  String?
+  uploader    User?    @relation(fields: [uploaderId], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+
+  @@index([uploaderId])
+}
