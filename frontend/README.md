@@ -1,59 +1,36 @@
-# Lewura Frontend
+# Lewura — web tier
 
-Next.js (App Router) + TypeScript + React 19. Renders the approved prototype
-design byte-for-byte: the design-system CSS is extracted from the prototype,
-and the logo / icon set are generated from the prototype's own SVG sources
-(`scripts/extract_brand.py` in the repo root tooling).
+Static host for the Lewura single-page client.
 
-## Quick start
+## What lives here
 
-```bash
-npm install
-npm run dev        # http://localhost:3000 — expects the API on :4000
-```
+- `public/index.html` — **generated**. Built verbatim from the design
+  prototype (`/upload/lewura.html`) by `/scripts/build-site.py`, which applies
+  a small set of source patches that wire the client's persistence seams
+  (auth, bookings, wishlist, listings, uploads) to the backend API. Do not
+  edit by hand — edit the prototype or the build script, then rebuild.
+- `public/adapter.js` — the hand-written API bridge (`LWAPI`, `LWsync`,
+  `LWboot`). Fail-open: if the backend is unreachable the client falls back to
+  its localStorage-only prototype behaviour. The UI never changes.
+- `server.js` — zero-dependency Node static server + `/api/*` proxy to the
+  Express backend (`http://127.0.0.1:4000`).
 
-`API_URL` (`.env`, default `http://localhost:4000`) is used by a **rewrite
-proxy**: the browser calls `/api/*` on the Next origin and Next forwards to the
-Express API. This keeps the httpOnly session cookie same-origin (no CORS
-setup) and hides the API origin from the client bundle.
-
-## Structure
-
-```
-src/
-  app/                    routes (App Router)
-    page.tsx              home — hero, Stays/Services tabs, search, categories,
-                          featured stays, services band, how-it-works
-    search/               search results (URL params)
-    stay/[id]/            stay detail: gallery + lightbox, host, amenities,
-                          rules, safety, reviews, booking card (add-ons, pets)
-    services/[id]/        services list + provider detail / request-to-book
-    signup/               4-step onboarding (email → 4-digit code → password →
-                          complete account) with the simulated-email banner
-    login/ checkout/[code]/ confirmation/[code]/ trips/ wishlist/ profile/
-    host/                 dashboard, 11-step listing wizard (host/new),
-                          my listings, verification console
-  components/             header, footer, search bar, stay card, wizard bits,
-                          reveal (scroll animation ported from the prototype)
-  lib/                    api client, session context, formatting, constants
-```
-
-## Notes
-
-- **Money rule:** the checkout renders the booking's backend-computed
-  breakdown; nothing is recalculated client-side (the stay-page total is
-  explicitly labelled "indicative only").
-- **Session:** `SessionProvider` hydrates from `GET /api/auth/me`; the header
-  swaps Log in / Sign up for the account menu.
-- **Reveal animation:** the prototype hid `.rv` elements until an
-  IntersectionObserver added `.on` — `components/reveal.tsx` ports that
-  behaviour for dynamically rendered React content.
-- **Demo accounts** (seeded by the backend): `demo.guest@lewura.test` /
-  `demo.host@lewura.test`, password `LewuraDemo123!`.
-
-## Type checking / build
+## Run
 
 ```bash
-npm run typecheck
-npm run build && npm start
+node server.js        # site on :3000, proxies /api to :4000
 ```
+
+Rebuild the client after changing the prototype or patches:
+
+```bash
+npm run build:site    # python3 ../scripts/build-site.py
+```
+
+## Why not Next.js anymore?
+
+The design prototype is itself a complete SPA (hash-routed, one HTML file).
+Serving it verbatim guarantees pixel-perfect fidelity with the approved
+design; the previous Next.js frontend deviated from it. The backend keeps the
+real Neon Postgres database, authentication, and Cloudflare R2 uploads — the
+adapter simply points the prototype at them.

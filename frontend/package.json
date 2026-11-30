@@ -1,24 +1,9 @@
 {
-  "name": "lewura-frontend",
-  "version": "0.1.0",
+  "name": "lewura-web",
   "private": true,
-  "description": "Lewura web app — Next.js App Router frontend for the Lewura API",
-  "type": "module",
+  "description": "Static host for the Lewura single-page client + API proxy",
   "scripts": {
-    "dev": "next dev -p 3000",
-    "build": "next build",
-    "start": "next start -p 3000",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "next": "^15.4.5",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
-  },
-  "devDependencies": {
-    "@types/node": "^22.10.5",
-    "@types/react": "^19.0.4",
-    "@types/react-dom": "^19.0.2",
-    "typescript": "^5.7.2"
+    "start": "node server.js",
+    "build:site": "python3 ../scripts/build-site.py"
   }
 }

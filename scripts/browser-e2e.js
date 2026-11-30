@@ -1,0 +1,291 @@
+/* Lewura browser E2E — drives the real patched client (public/index.html).
+   Journeys: signup onboarding → become host → listing wizard → storage wipe
+   + server restore → booking + simulated payment → admin approval → host sees
+   verified listing. Screenshots land in /tmp/shots/. */
+const { chromium } = require('/home/z/.npm-global/lib/node_modules/playwright');
+const fs = require('fs');
+
+const BASE = 'http://localhost:3000';
+const SHOTS = '/tmp/shots';
+fs.mkdirSync(SHOTS, { recursive: true });
+
+// tiny 1x1 red PNG
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+const dateStr = (offset) => {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return d.toISOString().slice(0, 10);
+};
+
+const results = [];
+const ok = (name, cond, extra = '') => {
+  results.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? '  ' + extra : ''}`);
+  console.log(results[results.length - 1]);
+};
+
+(async () => {
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const pageErrors = [];
+  const apiErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(String(e).slice(0, 160)));
+  page.on('response', (r) => {
+    if (r.url().includes('/api/') && r.status() >= 400 && !r.url().includes('/api/auth/v1/whoami')) {
+      apiErrors.push(`${r.status()} ${r.request().method()} ${r.url().replace(BASE, '')}`);
+    }
+  });
+
+  const email = `browser-${Date.now().toString(36)}@lewura.test`;
+  const listingTitle = `Wizard Test ${Date.now().toString(36).slice(-4)}`;
+  const password = 'BrowserPass123!';
+  const login = async (em, pw) => {
+    await page.click('.ha [data-auth=login]');
+    await page.waitForSelector('#a_email', { timeout: 5000 });
+    await page.fill('#a_email', em);
+    await page.fill('#a_pw', pw);
+    await page.click('#auf button.abtn');
+    await page.waitForTimeout(2000);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+  };
+
+  // ── 1. home ──────────────────────────────────────────────────────────
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1200);
+  ok('home title', (await page.title()).includes('Lewura'));
+  ok('featured cards render', (await page.locator('#fg .card').count()) > 0);
+  await page.screenshot({ path: `${SHOTS}/e2e-01-home.png` });
+
+  // ── 2. onboarding journey ────────────────────────────────────────────
+  await page.evaluate(() => { location.hash = '#/onboarding'; });
+  await page.waitForTimeout(400);
+  await page.fill('#ob_email', email);
+  await page.click('#obf button[type=submit]');
+  await page.waitForSelector('.codes input.cd', { timeout: 8000 });
+  const banner = await page.textContent('.simb');
+  const code = (banner.match(/(\d{4})/) || [])[1];
+  ok('server-issued code shown in banner', !!code, (banner || '').slice(0, 60));
+  await page.screenshot({ path: `${SHOTS}/e2e-02-onboard-code.png` });
+  for (let i = 0; i < 4; i++) await page.fill(`.cd[data-cd="${i}"]`, code[i]);
+  await page.click('[data-ob=verify]');
+  await page.waitForSelector('#ob_pw', { timeout: 5000 });
+  await page.fill('#ob_pw', password);
+  await page.fill('#ob_pw2', password);
+  await page.click('#obf button[type=submit]');
+  await page.waitForSelector('#ob_name', { timeout: 5000 });
+  await page.fill('#ob_name', 'Browser Tester');
+  await page.fill('#ob_phone', '+234 802 000 0042');
+  await page.fill('#ob_dob', '1993-04-04');
+  await page.fill('#ob_nin', '12345678901');
+  await page.check('#ob_agree');
+  await page.screenshot({ path: `${SHOTS}/e2e-03-onboard-profile.png` });
+  await page.click('#obf button[type=submit]');
+  await page.waitForTimeout(2500); // obFinish → server account + session
+  ok('onboarding lands home logged in', await page.evaluate(() => !!document.querySelector('#acct .av')));
+  const sess = await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('lw_session') || 'null');
+    return s ? { hasToken: !!s.access_token, email: s.user && s.user.email } : null;
+  });
+  ok('real server session stored', !!sess && sess.hasToken && sess.email === email, JSON.stringify(sess));
+
+  // ── 3. become a host ─────────────────────────────────────────────────
+  await page.click('#mb');
+  await page.waitForTimeout(250);
+  await page.click('.mn [data-prov]');
+  await page.waitForSelector('#f_ptype', { timeout: 5000 });
+  await page.selectOption('#f_ptype', 'host');
+  await page.click('#pf button.btn');
+  await page.waitForTimeout(600);
+  ok('host registered', (await page.textContent('#md')).includes('You are now a host'));
+  await page.click('#md [data-close]');
+  await page.waitForTimeout(300);
+
+  // ── 4. listing wizard ────────────────────────────────────────────────
+  await page.evaluate(() => { location.hash = '#/host/new'; });
+  await page.waitForSelector('#wz_area', { timeout: 5000 });
+  await page.selectOption('#wz_area', 'Lekki');
+  await page.fill('#wz_addr', '12 Wizard Way, Lekki Phase 1');
+  await page.screenshot({ path: `${SHOTS}/e2e-04-wizard-loc.png` });
+  await page.click('[data-wz=next]');
+  await page.waitForSelector('[data-wzr=bill\\:nepa]', { timeout: 5000 });
+  await page.click('[data-wzr=bill\\:nepa]');
+  await page.setInputFiles('#wz_bill', { name: 'utility-bill.png', mimeType: 'image/png', buffer: PNG });
+  await page.waitForTimeout(900);
+  ok('utility bill preview', (await page.locator('.wzdrop img').count()) === 1);
+  await page.click('[data-wz=next]');
+  await page.waitForSelector('[data-wzq="bedrooms:1"]', { timeout: 5000 });
+  await page.click('[data-wzq="bedrooms:1"]');
+  await page.click('[data-wz=next]');
+  await page.waitForSelector('.wztiles', { timeout: 5000 });
+  await page.click('.wztiles >> nth=0 >> .wztile >> nth=0'); // Wi-Fi (favourites)
+  await page.click('.wztiles >> nth=1 >> .wztile >> nth=2'); // AC (essentials)
+  await page.click('[data-wz=next]');
+  await page.waitForSelector('#wz_pf', { timeout: 5000, state: 'attached' });
+  const files = [];
+  for (let i = 0; i < 5; i++) files.push({ name: `photo-${i + 1}.png`, mimeType: 'image/png', buffer: PNG });
+  await page.setInputFiles('#wz_pf', files);
+  await page.waitForTimeout(1800);
+  ok('5 photo thumbs', (await page.locator('.thumbs .thumb').count()) === 5);
+  await page.screenshot({ path: `${SHOTS}/e2e-05-wizard-photos.png` });
+  await page.click('[data-wz=next]');
+  await page.waitForTimeout(400);
+  await page.click('[data-wz=next]'); // review step
+  await page.waitForSelector('#wz_title', { timeout: 5000 });
+  await page.fill('#wz_title', listingTitle);
+  await page.fill('#wz_desc', 'A bright two-bedroom test apartment created by the automated browser journey, close to everything.');
+  await page.click('[data-wz=next]');
+  await page.waitForSelector('#wz_base', { timeout: 5000 });
+  await page.fill('#wz_base', '85000');
+  await page.fill('#wz_caution', '20000');
+  await page.click('[data-wz=next]');
+  await page.waitForSelector('.disc', { timeout: 5000 });
+  await page.click('.disc >> nth=0'); // 20% new-listing offer
+  await page.click('[data-wz=next]');
+  await page.waitForTimeout(300);
+  await page.click('[data-wz=next]'); // rules (defaults)
+  await page.waitForTimeout(300);
+  await page.click('[data-wz=review]'); // safety → preview
+  await page.waitForSelector('[data-lcreate]', { timeout: 8000 });
+  ok('preview page reached', (await page.textContent('#pg')).includes('Preview'));
+  await page.screenshot({ path: `${SHOTS}/e2e-06-wizard-preview.png` });
+  const listingPost = page.waitForRequest(
+    (r) => r.url().includes('/api/sync/listings') && r.method() === 'POST', { timeout: 10000 });
+  await page.click('[data-lcreate]');
+  await listingPost;
+  await page.waitForTimeout(2500); // R2 upload + URL swap
+  ok('wizard lands on My listings', (await page.textContent('#pg')).includes('Listings'));
+  const serverListing = await page.evaluate(async (title) => {
+    const d = await LWAPI.get('/api/sync/all');
+    return (d.listings || []).find((l) => l.proto && l.proto.s && l.proto.s[0] === title);
+  }, listingTitle);
+  let withPhotos = serverListing;
+  for (let t = 0; t < 20 && !(withPhotos && withPhotos.photos.length === 5); t++) {
+    await page.waitForTimeout(1000);
+    withPhotos = await page.evaluate(async (title) => {
+      const d = await LWAPI.get('/api/sync/all');
+      return (d.listings || []).find((l) => l.proto && l.proto.s && l.proto.s[0] === title);
+    }, listingTitle);
+  }
+  ok('server has listing with R2 photos', !!withPhotos && withPhotos.photos.length === 5,
+    withPhotos ? `vs=${withPhotos.vs} photos=${withPhotos.photos.length}` : 'missing');
+
+  // ── 5. storage wipe → cookie session + server restore ───────────────
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(3500);
+  const restored = await page.evaluate(() => ({
+    sess: !!JSON.parse(localStorage.getItem('lw_session') || 'null'),
+    prov: (() => {
+      try {
+        const p = JSON.parse(localStorage.getItem('lw_prov') || '{}');
+        return Object.values(p).some((v) => v.types && v.types.includes('host'));
+      } catch (e) { return false; }
+    })(),
+  }));
+  ok('cookie session restored after wipe', restored.sess);
+  ok('host registration restored from server', restored.prov);
+  await page.evaluate(() => { location.hash = '#/host/listings'; });
+  let listingShown = false;
+  for (let t = 0; t < 15 && !listingShown; t++) {
+    await page.waitForTimeout(1000);
+    listingShown = (await page.textContent('#pg')).includes(listingTitle);
+  }
+  ok('my listings shows server listing after wipe', listingShown);
+  await page.screenshot({ path: `${SHOTS}/e2e-07-host-listings-restored.png` });
+
+  // ── 6. booking + simulated payment (instant-booking stay #1) ────────
+  await page.evaluate(() => { location.hash = '#'; });
+  await page.waitForTimeout(700);
+  await page.click('#fg .card >> nth=1');
+  await page.waitForTimeout(800);
+  await page.fill('#d_ci', dateStr(12));
+  await page.fill('#d_co', dateStr(15));
+  await page.waitForTimeout(500);
+  ok('total shows in booking box', (await page.textContent('#bk')).includes('Total payable now'));
+  await page.click('[data-rsv]');
+  await page.waitForTimeout(600);
+  ok('checkout summary reached', (await page.textContent('#pg')).includes('Summary'));
+  await page.fill('#f_name', 'Browser Tester');
+  await page.fill('#f_phone', '+2348020000042');
+  await page.check('#ack');
+  await page.screenshot({ path: `${SHOTS}/e2e-08-checkout-summary.png` });
+  await page.click('[data-next]');
+  await page.waitForSelector('.escm', { timeout: 5000 }); // escrow modal
+  await page.click('[data-yes]'); // Continue to payment
+  await page.waitForTimeout(600);
+  ok('payment page reached', (await page.textContent('#pg')).includes('Select payment method'));
+  await page.fill('#f_cn', '4242 4242 4242 4242');
+  await page.fill('#f_cx', '12/30');
+  await page.fill('#f_cv', '123');
+  await page.screenshot({ path: `${SHOTS}/e2e-09-payment.png` });
+  await page.click('[data-pay]');
+  await page.waitForTimeout(2600); // simulated stages
+  const confText = await page.textContent('#pg');
+  ok('confirmation shows Successful!', confText.includes('Successful!'));
+  await page.screenshot({ path: `${SHOTS}/e2e-10-confirmation.png` });
+  const syncedBooking = await page.evaluate(async () => {
+    const d = await LWAPI.get('/api/sync/bookings');
+    return (d.bookings || []).length;
+  });
+  ok('booking synced to server', syncedBooking >= 1, `count=${syncedBooking}`);
+  await page.evaluate(() => { location.hash = '#/trip'; });
+  await page.waitForTimeout(700);
+  ok('trip list shows booking', (await page.textContent('#pg')).includes('View details'));
+  await page.screenshot({ path: `${SHOTS}/e2e-11-trips.png` });
+
+  // ── 7. admin approves the wizard listing ────────────────────────────
+  await page.click('#mb');
+  await page.waitForTimeout(250);
+  await page.click('.mn [data-auth=logout]');
+  await page.waitForTimeout(1200);
+  await login('demo.admin@lewura.test', 'LewuraDemo123!');
+  ok('admin logged in', await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('lw_session') || 'null');
+    return s && s.user && s.user.app_metadata && s.user.app_metadata.role === 'admin';
+  }));
+  await page.evaluate(() => { location.hash = '#/admin'; });
+  await page.waitForTimeout(800);
+  const adminCard = page.locator('.adm', { hasText: listingTitle });
+  await adminCard.locator('[data-adm^=approve]').first().click();
+  await page.waitForTimeout(500);
+  const boxes = page.locator('.adc');
+  ok('approve modal has 4 checks', (await boxes.count()) === 4);
+  await boxes.evaluateAll((els) => els.forEach((e) => { e.checked = true; }));
+  await page.screenshot({ path: `${SHOTS}/e2e-12-admin-approve.png` });
+  await page.locator('[data-admok^=approve]').first().click();
+  await page.waitForTimeout(1800); // decision sync
+  const approvedViaServer = await page.evaluate(async (title) => {
+    const d = await LWAPI.get('/api/sync/all');
+    const l = (d.listings || []).find((x) => x.proto && x.proto.s && x.proto.s[0] === title);
+    return l ? l.vs : 'missing';
+  }, listingTitle);
+  ok('decision persisted on server', approvedViaServer === 'verified', approvedViaServer);
+  await page.click('[data-af=all]');
+  await page.waitForTimeout(800);
+  const chipNow = await page.locator('.adm', { hasText: listingTitle }).locator('.chip').first().textContent();
+  ok('admin All-tab shows Verified property', (chipNow || '').includes('Verified property'), chipNow);
+  await page.screenshot({ path: `${SHOTS}/e2e-13-admin-after.png` });
+
+  // ── 8. host sees the listing verified ───────────────────────────────
+  await page.click('#mb');
+  await page.waitForTimeout(250);
+  await page.click('.mn [data-auth=logout]');
+  await page.waitForTimeout(1000);
+  await login(email, password);
+  await page.evaluate(() => { location.hash = '#/host/listings'; });
+  await page.waitForTimeout(1500);
+  const finalListings = await page.textContent('#pg');
+  ok('host listing now Verified + Live', finalListings.includes(listingTitle) && finalListings.includes('Live'),
+     `title visible: ${finalListings.includes(listingTitle)}`);
+  await page.screenshot({ path: `${SHOTS}/e2e-14-host-verified.png` });
+
+  // ── 9. health checks ─────────────────────────────────────────────────
+  ok('no uncaught page errors', pageErrors.length === 0, pageErrors.slice(0, 3).join(' | '));
+  ok('no unexpected API errors', apiErrors.length === 0, apiErrors.slice(0, 5).join(' | '));
+
+  await browser.close();
+  const fails = results.filter((r) => r.startsWith('FAIL'));
+  console.log(`\n${results.length - fails.length}/${results.length} passed`);
+  process.exit(fails.length ? 1 : 0);
+})().catch((e) => { console.error('SCRIPT ERROR:', e); process.exit(2); });

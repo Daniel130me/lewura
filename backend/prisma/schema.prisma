@@ -26,6 +26,7 @@ enum ListingType {
 enum ListingStatus {
   DRAFT
   PENDING
+  REREVIEW
   ACTIVE
   REJECTED
   SUSPENDED
@@ -81,6 +82,7 @@ model User {
   ninHash       String?
   ninLast3      String?
   ninVerifiedAt DateTime?
+  role          String    @default("user") // "user" | "admin" (admin review console)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -90,6 +92,10 @@ model User {
   verifications   EmailVerification[]
   wishlist        WishlistItem[]
   reviews         Review[]
+  protoBookings   ProtoBooking[]
+  protoWishlist   ProtoWishlist?
+  hostBank        HostBank?
+  providerApps    ProviderApp[]
 
   @@index([email])
 }
@@ -163,6 +169,15 @@ model Listing {
   locationVerified      Boolean @default(false) // "loc" check
   verificationHistory   Json? // [{at, actor, action, from, to, reason}]
   verifiedAt            DateTime?
+
+  // Prototype-parity fields (the single-page client keeps a richer document;
+  // these columns keep queries cheap and protoJson keeps the round-trip lossless)
+  policyKind     String? // 'flex' | 'mod'
+  mediaApproved  Boolean @default(false)
+  evidenceDocs   Json? // [{name}]
+  blockedRanges  Json? // [["YYYY-MM-DD","YYYY-MM-DD"]]
+  protoJson      Json?
+  syncedFromProto Boolean @default(false)
 
   // Cached aggregates (kept in sync on review writes; seeds are illustrative)
   rating      Float?
@@ -294,4 +309,49 @@ model StoredObject {
   createdAt   DateTime @default(now())
 
   @@index([uploaderId])
+}
+
+
+// ── Prototype-client sync store ────────────────────────────────────────────
+// The single-page client keeps bookings/wishlist/etc. in localStorage. These
+// models persist that exact client-side document per account so the demo
+// survives reloads, new devices and cleared storage. The client document is
+// authoritative for these flows (flagged as simulated in the UI where so).
+model ProtoBooking {
+  id        String   @id // client booking reference, e.g. "LWR-XXXXXX"
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  data      Json // verbatim client booking object (stay index is client-local)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model ProtoWishlist {
+  userId String @id
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ids    Json // array of client-side listing indices
+}
+
+model HostBank {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  data      Json // {bank, last4, name} — full number never leaves the client
+  updatedAt DateTime @updatedAt
+}
+
+model ProviderApp {
+  id        String   @id @default(cuid())
+  ref       String   @unique // "LWP-XXXXXX"
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  data      Json
+  createdAt DateTime @default(now())
+}
+
+model DemandCapture {
+  id        String   @id @default(cuid())
+  data      Json
+  createdAt DateTime @default(now())
 }

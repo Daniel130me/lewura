@@ -14,6 +14,7 @@ import { listingsRoutes } from './routes/listings.routes.js';
 import { providersRoutes } from './routes/providers.routes.js';
 import { uploadsRoutes } from './routes/uploads.routes.js';
 import { wishlistRoutes } from './routes/wishlist.routes.js';
+import { filesRoutes, onboardRoutes, protoAuthRoutes, syncRoutes } from './routes/proto-sync.routes.js';
 
 /**
  * Express app assembly. Kept separate from server.ts (bootstrap) so tests
@@ -25,7 +26,7 @@ export function createApp(): express.Express {
   app.set('trust proxy', 1); // correct client IPs behind one proxy hop
   app.use(helmet());
   app.use(cors({ origin: env.FRONTEND_ORIGIN, credentials: true }));
-  app.use(express.json({ limit: '100kb' }));
+  app.use(express.json({ limit: '3mb' })); // sync payloads carry shrunk dataURL photos
   app.use(cookieParser());
 
   // Global burst protection; auth endpoints have their own stricter limits.
@@ -43,6 +44,13 @@ export function createApp(): express.Express {
 
   app.use(healthRoutes);
   app.use(authRoutes);
+  // Prototype client routers must mount BEFORE the legacy routers below:
+  // those apply router-level requireAuth (cookie session) which would
+  // otherwise swallow these Bearer-authenticated paths.
+  app.use(protoAuthRoutes);
+  app.use(onboardRoutes);
+  app.use(syncRoutes);
+  app.use(filesRoutes);
   app.use(listingsRoutes);
   app.use(providersRoutes);
   app.use(bookingsRoutes);
