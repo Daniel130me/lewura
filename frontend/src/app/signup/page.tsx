@@ -148,6 +148,7 @@ export default function SignupPage() {
         method: 'PATCH',
         body: { firstName, lastName, country, phone, dob, nin: nin.replace(/\s/g, '') },
       });
+      await refresh(); // pick up the new name for the personalised greeting
       toast('Account complete — welcome to Lewura');
       router.push('/');
     } catch (e) {
@@ -301,7 +302,7 @@ export default function SignupPage() {
             noValidate
           >
             <label className="f">Name *
-              <input placeholder="First and last name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+              <input id="ob_name" placeholder="First and last name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
             </label>
             <p className="obhint">Make sure this matches the name on your government ID</p>
             <div className="g2">
@@ -313,15 +314,16 @@ export default function SignupPage() {
                 </select>
               </label>
               <label className="f">Phone number *
-                <input type="tel" placeholder="+234 809 *** ****" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
+                <input id="ob_phone" type="tel" placeholder="+234 809 *** ****" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
               </label>
             </div>
             <label className="f">Date of Birth *
-              <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} />
+              <input id="ob_dob" type="date" value={dob} onChange={(e) => setDob(e.target.value)} />
             </label>
             <p className="obhint">You need to be at least 18 years. Your age won&apos;t be shared with other people</p>
             <label className="f">NIN *
               <input
+                id="ob_nin"
                 inputMode="numeric"
                 maxLength={11}
                 placeholder="1234 567 8900"
@@ -341,7 +343,7 @@ export default function SignupPage() {
               </div>
             </div>
             <label className="ackl" style={{ marginTop: 12 }}>
-              <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+              <input id="ob_agree" type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
               <span style={{ fontSize: 13 }}>
                 By checking the box, I agree to Lewura&apos;s Terms of Service, Payments Terms of
                 Service and Non-discrimination Policy and acknowledge the Privacy Policy.

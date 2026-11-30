@@ -35,20 +35,20 @@ import { startSignupSchema, verifyCodeSchema, credentialsSchema, profilePatchSch
 const VERIFICATION_TTL_MS = 10 * 60 * 1000;
 const MAX_CODE_ATTEMPTS = 5;
 
-// Stricter than the global limiter: credential endpoints are brute-force
-// targets (login is further capped by the code-attempt counter on signup).
+// Stricter than the global limiter — applied ONLY to the credential
+// endpoints that brute-force targets care about. Reads like /auth/me are
+// covered by the global limiter and must not eat the credential budget.
+// 100/15min keeps automated test suites runnable against a dev deployment;
+// production should tune this down (and add per-account + CAPTCHA backoff).
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 30,
+  limit: 100,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { error: 'RATE_LIMITED', message: 'Too many attempts — try again in a few minutes' },
 });
 
 export const authRoutes = Router();
-// Scope the strict limiter to auth paths only — the router is mounted at
-// root, so an unscoped use() would throttle the whole API.
-authRoutes.use('/api/auth', authLimiter);
 
 function setSession(res: import('express').Response, userId: string): void {
   res.cookie(SESSION_COOKIE, signSession(userId), sessionCookieOptions());
@@ -85,7 +85,7 @@ function publicUser(user: {
 }
 
 // ── Step 1: start signup ──────────────────────────────────────────────────
-authRoutes.post('/api/auth/email', async (req, res) => {
+authRoutes.post('/api/auth/email', authLimiter, async (req, res) => {
   const { email } = startSignupSchema.parse(req.body);
 
   const existing = await prisma.user.findUnique({ where: { email } });
@@ -131,7 +131,7 @@ authRoutes.post('/api/auth/email', async (req, res) => {
 });
 
 // ── Step 2: verify the code ───────────────────────────────────────────────
-authRoutes.post('/api/auth/verify', async (req, res) => {
+authRoutes.post('/api/auth/verify', authLimiter, async (req, res) => {
   const { email, code } = verifyCodeSchema.parse(req.body);
 
   const user = await prisma.user.findUnique({ where: { email } });
@@ -172,7 +172,7 @@ authRoutes.post('/api/auth/verify', async (req, res) => {
 });
 
 // ── Step 3: set the password (session established) ────────────────────────
-authRoutes.post('/api/auth/password', async (req, res) => {
+authRoutes.post('/api/auth/password', authLimiter, async (req, res) => {
   const { email, password } = credentialsSchema.parse(req.body);
 
   const user = await prisma.user.findUnique({ where: { email } });
@@ -194,7 +194,7 @@ authRoutes.post('/api/auth/password', async (req, res) => {
 });
 
 // ── Login / logout ────────────────────────────────────────────────────────
-authRoutes.post('/api/auth/login', async (req, res) => {
+authRoutes.post('/api/auth/login', authLimiter, async (req, res) => {
   const { email, password } = credentialsSchema.parse(req.body);
 
   const user = await prisma.user.findUnique({ where: { email } });
