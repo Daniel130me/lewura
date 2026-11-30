@@ -27,7 +27,7 @@ async function shot(name){ await page.screenshot({path:`${SHOTS}/${name}.png`, f
   step('Existing home loads');
   await page.goto(URL_); await page.waitForTimeout(900);
   ok('home renders', await page.locator('.hero h1').count() > 0);
-  ok('tabs Shortlets/Rent/Sale/Services', await page.locator('.swt button').count() == 4);
+  ok('tabs Stays/Services only (prototype)', await page.locator('.swt button').count() == 2 && (await page.locator('.swt button').nth(0).textContent()) == 'Stays' && (await page.locator('.swt button').nth(1).textContent()) == 'Services');
   ok('featured cards', await page.locator('#fg .card').count() >= 4);
   await shot('01-home-desktop');
 

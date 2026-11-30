@@ -94,10 +94,6 @@ rep("if(hxClick(e))return 1;if(scClick(e))return 1;if(auClick(e))return 1;if(bkC
 # 16. dashboard empty state
 rep("${note}${al.length?`", "${note}${!d.demo&&!d.listings.length?dshEmpty():''}${al.length?`", label='dash.empty')
 
-# 17. home tabs become Shortlets / Rent / Sale / Services
-rep("$('.sbw').insertAdjacentHTML('beforebegin',`<div class='swt'><button class='on' data-sw='s'>Stays</button><button data-sw='v'>Services</button></div>`);",
-    "$('.sbw').insertAdjacentHTML('beforebegin',`<div class='swt'><button class='on' data-sw='s'>Shortlets</button><button data-sw='rent'>Rent</button><button data-sw='sale'>Sale</button><button data-sw='v'>Services</button></div>`);",
-    label='swt.tabs')
 
 # 18-20. lightbox photo counts
 rep("let lbk=0;const lbShow=()=>{$('#lbw').innerHTML=im(PH(D.i)[lbk],1400)||'';$('#lbc').textContent=`${lbk+1} / 12`},lbOpen=k=>{lbk=k;lbShow();$('#lb').classList.add('on')};",
