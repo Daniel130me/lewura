@@ -14,7 +14,7 @@ import {
   verifyPassword,
 } from '../lib/auth.js';
 import { isValidNinFormat, ninHash, ninLast3 } from '../lib/nin.js';
-import { startSignupSchema, verifyCodeSchema, credentialsSchema, profileSchema } from '../validators/auth.js';
+import { startSignupSchema, verifyCodeSchema, credentialsSchema, profilePatchSchema } from '../validators/auth.js';
 
 /**
  * Auth routes — the 4-step prototype signup, login, logout, profile.
@@ -213,38 +213,44 @@ authRoutes.post('/api/auth/logout', (req, res) => {
 });
 
 // ── Session + profile ─────────────────────────────────────────────────────
-authRoutes.get('/api/auth/me', requireAuth, (req, res) => {
-  const user = req.user!;
-  res.json({
-    user: {
-      id: user.id,
-      email: user.email,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      phone: user.phone,
-      ninVerified: user.ninVerified,
+// Full session profile (public fields only) — used by the profile page and
+// the signup flow to decide what still needs completing.
+authRoutes.get('/api/auth/me', requireAuth, async (req, res) => {
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: req.user!.id },
+    select: {
+      id: true, email: true, firstName: true, lastName: true, country: true,
+      phone: true, dob: true, ninLast3: true, ninVerifiedAt: true,
+      emailVerifiedAt: true, passwordHash: true, createdAt: true,
     },
   });
+  res.json({ user: publicUser(user) });
 });
 
-// Step 4: complete your account (names, country, phone, DOB, NIN).
+// Step 4 (signup) and later profile edits share one endpoint. The payload is
+// partial: only provided fields are written, and the NIN hash is recomputed
+// ONLY when a new number is submitted (never from placeholder data).
 authRoutes.patch('/api/auth/me', requireAuth, async (req, res) => {
-  const profile = profileSchema.parse(req.body);
-
-  // SIMULATED NIN verification — format check only (see lib/nin.ts).
-  const updated = await prisma.user.update({
+  const patch = profilePatchSchema.parse(req.body);
+  const currentUser = await prisma.user.findUniqueOrThrow({
     where: { id: req.user!.id },
-    data: {
-      firstName: profile.firstName,
-      lastName: profile.lastName,
-      country: profile.country,
-      phone: profile.phone,
-      dob: profile.dob,
-      ninHash: ninHash(profile.nin),
-      ninLast3: ninLast3(profile.nin),
-      ...(req.user!.ninVerified ? {} : { ninVerifiedAt: new Date() }),
-    },
+    select: { ninVerifiedAt: true },
   });
+
+  const data: Record<string, unknown> = {};
+  if (patch.firstName !== undefined) data.firstName = patch.firstName;
+  if (patch.lastName !== undefined) data.lastName = patch.lastName;
+  if (patch.country !== undefined) data.country = patch.country;
+  if (patch.phone !== undefined) data.phone = patch.phone;
+  if (patch.dob !== undefined) data.dob = patch.dob;
+  if (patch.nin !== undefined) {
+    // SIMULATED NIN verification — format check only (see lib/nin.ts).
+    data.ninHash = ninHash(patch.nin);
+    data.ninLast3 = ninLast3(patch.nin);
+    if (!currentUser.ninVerifiedAt) data.ninVerifiedAt = new Date();
+  }
+
+  const updated = await prisma.user.update({ where: { id: req.user!.id }, data });
 
   res.json({ ok: true, user: publicUser(updated) });
 });

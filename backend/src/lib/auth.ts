@@ -52,10 +52,10 @@ export function sha256Hex(value: string, pepper = ''): string {
   return crypto.createHash('sha256').update(`${pepper}${value}`).digest('hex');
 }
 
-/** Cryptographically random 6-digit code (email verification). */
+/** Cryptographically random 4-digit code (prototype: "four digit code"). */
 export function generateVerificationCode(): string {
-  const n = crypto.randomInt(0, 1_000_000);
-  return n.toString().padStart(6, '0');
+  const n = crypto.randomInt(0, 10_000);
+  return n.toString().padStart(4, '0');
 }
 
 // Booking/payment codes avoid ambiguous characters (0/O, 1/I) for read-back.

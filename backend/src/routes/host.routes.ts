@@ -136,6 +136,39 @@ hostRoutes.post('/api/host/listings', async (req, res) => {
   res.status(201).json({ ok: true, listing });
 });
 
+// ── Single listing (verification console) ─────────────────────────────────
+hostRoutes.get('/api/host/listings/:id', async (req, res) => {
+  const id = z.string().cuid().parse(req.params.id);
+
+  const listing = await prisma.listing.findFirst({
+    where: { id, hostId: req.user!.id },
+  });
+  if (!listing) throw new ApiError(404, 'NOT_FOUND', 'Listing not found');
+
+  res.json({
+    listing: {
+      id: listing.id,
+      title: listing.title,
+      city: listing.city,
+      address: listing.address,
+      status: listing.status,
+      propertyType: listing.propertyType,
+      description: listing.description,
+      pricePerNight: listing.pricePerNight,
+      cautionFee: listing.cautionFee,
+      discount: listing.discount,
+      photoCount: (listing.photos as unknown[]).length ?? 0,
+      utilityBill: listing.utilityBill,
+      idVerified: listing.idVerified,
+      walkthroughVerified: listing.walkthroughVerified,
+      locationVerified: listing.locationVerified,
+      verificationHistory: listing.verificationHistory,
+      verifiedAt: listing.verifiedAt?.toISOString() ?? null,
+      createdAt: listing.createdAt.toISOString(),
+    },
+  });
+});
+
 // ── Update (wizard re-save) ───────────────────────────────────────────────
 hostRoutes.patch('/api/host/listings/:id', async (req, res) => {
   const id = z.string().cuid().parse(req.params.id);
