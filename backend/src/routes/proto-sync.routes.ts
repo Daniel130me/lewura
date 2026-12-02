@@ -5,7 +5,7 @@ import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../middleware/error.js';
 import { SESSION_COOKIE, sessionCookieOptions, sha256Hex, signSession, verifyPassword, verifySession } from '../lib/auth.js';
 import { isValidNinFormat, ninHash, ninLast3 } from '../lib/nin.js';
-import { buildObjectKey, presignGetUrl, s3, UPLOAD_RULES } from '../lib/r2.js';
+import { buildObjectKey, getLocalObject, presignGetUrl, putLocalObject, r2Configured, s3, UPLOAD_RULES } from '../lib/r2.js';
 import { env } from '../config/env.js';
 import { Prisma } from '@prisma/client';
 import jwt from 'jsonwebtoken';
@@ -418,7 +418,11 @@ async function uploadObject(
 ): Promise<string> {
   const { buffer, contentType } = decodeDataUrl(dataUrl);
   const key = buildObjectKey(kind, contentType);
-  await s3.send(new PutObjectCommand({ Bucket: env.R2_BUCKET, Key: key, ContentType: contentType, Body: buffer }));
+  if (r2Configured && s3) {
+    await s3.send(new PutObjectCommand({ Bucket: env.R2_BUCKET, Key: key, ContentType: contentType, Body: buffer }));
+  } else {
+    putLocalObject(key, contentType, buffer); // sandbox/dev fallback
+  }
   await prisma.storedObject.create({
     data: { key, kind, contentType, sizeBytes: buffer.length, uploaderId },
   });
@@ -838,7 +842,15 @@ filesRoutes.get('/api/files/*splat', async (req: Request, res: Response, next: N
         user && (user.id === obj.uploaderId || user.role === 'admin' || user.role === 'user');
       if (!allowed) throw new ApiError(403, 'FORBIDDEN', 'Sign in to view this file');
     }
-    res.redirect(302, await presignGetUrl(key));
+    if (r2Configured) {
+      res.redirect(302, await presignGetUrl(key));
+    } else {
+      const local = getLocalObject(key);
+      if (!local) throw new ApiError(404, 'not_found', 'Object content missing');
+      res.setHeader('content-type', local.contentType);
+      res.setHeader('cache-control', 'public, max-age=86400');
+      res.send(local.body);
+    }
   } catch (err) {
     next(err);
   }

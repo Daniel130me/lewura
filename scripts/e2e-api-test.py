@@ -110,7 +110,7 @@ ok("bookings pull", s == 200 and any(b.get("id") == bkid for b in d.get("booking
 s, d = req("PUT", "/api/sync/wishlist", {"ids": [0, 2, 5]}, token=tok)
 ok("wishlist push", s == 200)
 s, d = req("GET", "/api/sync/wishlist", token=tok)
-ok("wishlist pull", d.get("ids") == [0, 2, 5])
+ok("wishlist pull", [it.get("i") for it in d.get("items", [])] == [0, 2, 5])
 s, d = req("PUT", "/api/sync/bank", {"bank": {"bank": "GTBank", "last4": "4321", "name": "E2E Tester"}}, token=tok)
 ok("bank save", s == 200)
 s, d = req("GET", "/api/sync/bank", token=tok)
