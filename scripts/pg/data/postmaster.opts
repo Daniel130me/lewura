@@ -1,1 +1,0 @@
-/home/z/my-project/scripts/pg/node_modules/@embedded-postgres/linux-x64/native/bin/postgres "-D" "/home/z/my-project/scripts/pg/data" "-p" "5433"
