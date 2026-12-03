@@ -163,6 +163,12 @@ code = d.get("profile", {}).get("code", "")
 ok("agent activate", s in (200, 201) and code.startswith("LW-A-"), code)
 s, d = req("GET", "/api/agents/me", token=tok)
 ok("agent me", s == 200 and d["profile"]["code"] == code)
+s, d = req("GET", "/api/auth/v1/user", token=tok)
+myid = d.get("id", "")
+s, d = req("GET", f"/api/rest/v1/profiles?id=eq.{myid}", token=tok)
+prof = (d or [{}])[0] if isinstance(d, list) else {}
+ok("profile badges agent", prof.get("is_agent") is True and prof.get("agent_code") == code
+   and prof.get("agent_status") == "ACTIVE", str(prof.get("agent_code")))
 s, d = req("GET", f"/api/agents/lookup?code={code}")
 ok("agent lookup public", s == 200 and d.get("agent") and d["agent"]["code"] == code)
 

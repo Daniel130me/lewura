@@ -315,6 +315,8 @@ protoAuthRoutes.get('/api/rest/v1/profiles', async (req: Request, res: Response,
     const target = idFilter ? await prisma.user.findUnique({ where: { id: idFilter } }) : user;
     if (!target) return res.json([]);
     const name = [target.firstName, target.lastName].filter(Boolean).join(' ');
+    // agent programme status rides along so the client can badge the account
+    const agent = await prisma.agentProfile.findUnique({ where: { userId: target.id } });
     return res.json([
       {
         id: target.id,
@@ -322,6 +324,9 @@ protoAuthRoutes.get('/api/rest/v1/profiles', async (req: Request, res: Response,
         email: target.email,
         role: target.role,
         nin_verified: target.ninVerifiedAt != null,
+        is_agent: agent ? agent.status === 'ACTIVE' : false,
+        agent_code: agent ? agent.code : null,
+        agent_status: agent ? agent.status : null,
       },
     ]);
   } catch (err) {

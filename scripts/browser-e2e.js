@@ -372,6 +372,18 @@ const ok = (name, cond, extra = '') => {
   ok('admin agents table lists agent', agentsAdmin.includes('LW-A-') && agentsAdmin.includes('Record payout'), '');
   await page.screenshot({ path: `${SHOTS}/e2e-19-admin-agents.png` });
 
+  // ── 8.6 agent account badge ─────────────────────────────────────────
+  await page.click('#mb');
+  await page.waitForTimeout(250);
+  await page.click('.mn [data-auth=logout]');
+  await page.waitForTimeout(1200);
+  await login('demo.agent@lewura.test', 'LewuraDemo123!');
+  await page.evaluate(() => { location.hash = '#/profile'; });
+  await page.waitForTimeout(1200);
+  const profPage = await page.textContent('#pg');
+  ok('agent account badged on profile page', profPage.includes('Lewura Agent') && profPage.includes('Agent dashboard'), '');
+  await page.screenshot({ path: `${SHOTS}/e2e-20-agent-profile.png` });
+
   // ── 9. health checks ─────────────────────────────────────────────────
   ok('no uncaught page errors', pageErrors.length === 0, pageErrors.slice(0, 3).join(' | '));
   ok('no unexpected API errors', apiErrors.length === 0, apiErrors.slice(0, 5).join(' | '));
