@@ -14,6 +14,8 @@ import { listingsRoutes } from './routes/listings.routes.js';
 import { providersRoutes } from './routes/providers.routes.js';
 import { uploadsRoutes } from './routes/uploads.routes.js';
 import { wishlistRoutes } from './routes/wishlist.routes.js';
+import { agentsRoutes } from './routes/agents.routes.js';
+import { adminRoutes } from './routes/admin.routes.js';
 import { filesRoutes, onboardRoutes, protoAuthRoutes, syncRoutes } from './routes/proto-sync.routes.js';
 
 /**
@@ -33,7 +35,8 @@ export function createApp(): express.Express {
   app.use(
     rateLimit({
       windowMs: 15 * 60 * 1000,
-      limit: 300,
+      // production budget; development/test get headroom for e2e suites
+      limit: env.NODE_ENV === 'production' ? 300 : 3000,
       standardHeaders: 'draft-7',
       legacyHeaders: false,
     }),
@@ -50,6 +53,11 @@ export function createApp(): express.Express {
   app.use(protoAuthRoutes);
   app.use(onboardRoutes);
   app.use(syncRoutes);
+  // Agent programme + admin console: mount before the legacy cookie-gated
+  // routers — those apply router-level requireAuth to every path that
+  // reaches them, which would 401 the public agent endpoints.
+  app.use(agentsRoutes);
+  app.use(adminRoutes);
   app.use(filesRoutes);
   app.use(listingsRoutes);
   app.use(providersRoutes);

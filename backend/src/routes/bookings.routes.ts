@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../middleware/error.js';
 import { requireAuth } from '../middleware/auth.js';
 import { bookingCode, paymentReference } from '../lib/auth.js';
 import { quoteStay, BOOKING_LIMITS } from '../lib/pricing.js';
+import { commissionSplit, getSettings } from '../lib/settings.js';
 import { toCoverUrl } from '../lib/photos.js';
 import { createStayBookingSchema, createServiceBookingSchema, payBookingSchema } from '../validators/booking.js';
 
@@ -310,6 +312,132 @@ bookingsRoutes.post('/api/bookings/:code/pay', async (req, res) => {
   });
 
   res.json({ ok: true, booking: result.booking, payment: result.payment });
+});
+
+// ── Record a prototype-flow booking (client-side checkout) ────────────────
+//
+// The single-page client runs its own checkout (design-parity) and simulates
+// payment; this endpoint records the outcome as a real Booking + Payment and
+// applies agent attribution and the platform commission split. Idempotent on
+// the client booking id — re-pushes never double-credit an agent.
+//
+// SIMULATED IMPLEMENTATION (flagged): like POST /pay, no money moves.
+const recordSchema = z.object({
+  id: z.string().trim().min(6).max(24), // client booking id, used as Booking.code
+  listingSid: z.string().min(1).max(40),
+  checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  guests: z.coerce.number().int().min(1).max(BOOKING_LIMITS.maxGuests),
+  q: z.object({
+    n: z.coerce.number().int().min(1).max(BOOKING_LIMITS.maxNights),
+    st: z.coerce.number().int().min(0),
+    cl: z.coerce.number().int().min(0).default(0),
+    gf: z.coerce.number().int().min(0).default(0),
+    sf: z.coerce.number().int().min(0).default(0),
+    dep: z.coerce.number().int().min(0).default(0),
+    nr: z.coerce.number().int().min(0),
+    tot: z.coerce.number().int().min(0),
+    items: z.array(z.object({ n: z.string(), p: z.coerce.number(), u: z.string() })).default([]),
+  }).passthrough(),
+  agentCode: z.string().trim().min(4).max(16).optional().or(z.literal('')),
+  payRef: z.string().trim().min(6).max(24).optional(),
+  method: z.enum(['CARD', 'BANK_TRANSFER']).default('CARD'),
+});
+
+bookingsRoutes.post('/api/bookings/record', async (req, res) => {
+  const input = recordSchema.parse(req.body);
+  const checkIn = startOfDayUTC(input.checkIn);
+  const checkOut = startOfDayUTC(input.checkOut);
+  if (checkOut <= checkIn) throw new ApiError(400, 'VALIDATION_ERROR', 'Invalid stay dates');
+  const nights = Math.round((checkOut.getTime() - checkIn.getTime()) / MS_DAY);
+  if (nights !== input.q.n) throw new ApiError(400, 'VALIDATION_ERROR', 'Quote does not match the dates');
+
+  const listing = await prisma.listing.findUnique({ where: { id: input.listingSid } });
+  if (!listing) throw new ApiError(404, 'NOT_FOUND', 'Listing not found');
+  if (listing.status !== 'ACTIVE') {
+    throw new ApiError(409, 'NOT_BOOKABLE', 'This listing is not open for bookings');
+  }
+
+  const existing = await prisma.booking.findUnique({ where: { code: input.id }, include: { payment: true } });
+  if (existing && existing.status === 'PAID' && existing.payment) {
+    res.json({ ok: true, recorded: false, booking: { code: existing.code, totalAmount: existing.totalAmount, status: existing.status } });
+    return;
+  }
+
+  // Agent attribution: the code must belong to an ACTIVE agent who promotes
+  // this exact listing. Anything else books without attribution.
+  let agentProfileId: string | null = null;
+  const agentCode = input.agentCode || null;
+  if (agentCode) {
+    const profile = await prisma.agentProfile.findUnique({ where: { code: agentCode } });
+    if (profile && profile.status === 'ACTIVE') {
+      const promotes = await prisma.agentListing.findUnique({
+        where: { agentId_listingId: { agentId: profile.id, listingId: listing.id } },
+      });
+      if (promotes) agentProfileId = profile.id;
+    }
+  }
+
+  const settings = await getSettings();
+  const base = input.q.nr; // non-refundable total — excludes the refundable caution fee
+  const split = commissionSplit(base, settings);
+  const agentCommissionKobo = agentProfileId ? split.agent : 0;
+
+  const result = await prisma.$transaction(async (tx) => {
+    const booking = existing
+      ? await tx.booking.update({
+          where: { id: existing.id },
+          data: { status: 'PAID', agentProfileId, agentCode, commissionBase: base, platformCommissionKobo: split.platformGross, agentCommissionKobo, commissionSnapshot: { platformPct: settings.platformCommissionPct, agentPct: settings.agentCommissionPct, base } },
+        })
+      : await tx.booking.create({
+          data: {
+            code: input.id,
+            kind: 'STAY',
+            guestId: req.user!.id,
+            listingId: listing.id,
+            checkIn,
+            checkOut,
+            nights,
+            adults: input.guests,
+            breakdown: input.q as unknown as Prisma.InputJsonValue,
+            totalAmount: input.q.tot,
+            status: 'PAID',
+            agentProfileId,
+            agentCode,
+            commissionBase: base,
+            platformCommissionKobo: split.platformGross,
+            agentCommissionKobo,
+            commissionSnapshot: { platformPct: settings.platformCommissionPct, agentPct: settings.agentCommissionPct, base },
+          },
+        });
+    const payment = existing?.payment
+      ? existing.payment
+      : await tx.payment.create({
+          data: {
+            bookingId: booking.id,
+            method: input.method,
+            status: 'SIMULATED_PAID',
+            amount: input.q.tot,
+            reference: input.payRef || paymentReference(),
+          },
+        });
+    let earning = null;
+    if (agentProfileId && agentCommissionKobo > 0) {
+      earning = await tx.agentEarning.upsert({
+        where: { bookingId: booking.id },
+        update: { amountKobo: agentCommissionKobo, agentId: agentProfileId },
+        create: { bookingId: booking.id, agentId: agentProfileId, amountKobo: agentCommissionKobo, status: 'EARNED' },
+      });
+    }
+    return { booking, payment, earning };
+  });
+
+  res.json({
+    ok: true,
+    recorded: true,
+    booking: { code: result.booking.code, totalAmount: result.booking.totalAmount, status: result.booking.status },
+    split: { base, platformGross: split.platformGross, agent: agentCommissionKobo, platformNet: split.platformGross - agentCommissionKobo, attributed: Boolean(agentProfileId) },
+  });
 });
 
 // ── Cancel ────────────────────────────────────────────────────────────────

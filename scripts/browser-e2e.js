@@ -280,6 +280,98 @@ const ok = (name, cond, extra = '') => {
      `title visible: ${finalListings.includes(listingTitle)}`);
   await page.screenshot({ path: `${SHOTS}/e2e-14-host-verified.png` });
 
+  // ── 8.5 agent programme journey ─────────────────────────────────────
+  await page.evaluate(() => { location.hash = '#/agent'; });
+  await page.waitForTimeout(1200);
+  ok('agent page shows marketing when inactive', (await page.textContent('#pg')).includes('Promote stays you love'));
+  await page.click('[data-ag]'); // activate agent account
+  await page.waitForTimeout(1500);
+  const agentDash = await page.textContent('#pg');
+  ok('agent dashboard active with code', agentDash.includes('Agent dashboard') && agentDash.includes('LW-A-'), agentDash.slice(0, 60));
+  await page.click('[data-agadd]');
+  await page.waitForTimeout(700);
+  const pickerCount = await page.locator('#md [data-agpick]').count();
+  ok('property picker lists live listings', pickerCount >= 1, `candidates=${pickerCount}`);
+  await page.screenshot({ path: `${SHOTS}/e2e-15-agent-picker.png` });
+  await page.locator('#md [data-agpick]').first().click();
+  await page.waitForTimeout(1500);
+  const link = await page.locator('[data-agcopy]').first().getAttribute('data-agcopy');
+  ok('referral link generated', !!link && /#\/stay\/\d+\?agent=LW-A-/.test(link), link || 'none');
+  await page.screenshot({ path: `${SHOTS}/e2e-16-agent-dashboard.png` });
+
+  // fresh visitor books through the referral link (demo guest)
+  const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const p2 = await ctx2.newPage();
+  await p2.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await p2.click('.ha [data-auth=login]');
+  await p2.waitForSelector('#a_email', { timeout: 5000 });
+  await p2.fill('#a_email', 'demo.guest@lewura.test');
+  await p2.fill('#a_pw', 'LewuraDemo123!');
+  await p2.click('#auf button.abtn');
+  await p2.waitForTimeout(2000);
+  await p2.keyboard.press('Escape');
+  await p2.waitForTimeout(300);
+  await p2.goto(link, { waitUntil: 'networkidle' });
+  await p2.waitForTimeout(1200);
+  ok('referral chip shows on stay page', (await p2.textContent('#pg')).includes('Referred by agent'));
+  await p2.fill('#d_ci', dateStr(21));
+  await p2.fill('#d_co', dateStr(24));
+  await p2.waitForTimeout(500);
+  await p2.click('[data-rsv]');
+  await p2.waitForTimeout(600);
+  await p2.fill('#f_name', 'Referred Guest');
+  await p2.fill('#f_phone', '+2348020000099');
+  await p2.check('#ack');
+  await p2.click('[data-next]');
+  await p2.waitForTimeout(500);
+  await p2.click('[data-yes]');
+  await p2.waitForTimeout(600);
+  await p2.fill('#f_cn', '4242 4242 4242 4242');
+  await p2.fill('#f_cx', '12/30');
+  await p2.fill('#f_cv', '123');
+  await p2.click('[data-pay]');
+  await p2.waitForTimeout(2800);
+  ok('referred booking confirmed', (await p2.textContent('#pg')).includes('Successful!'));
+  await p2.screenshot({ path: `${SHOTS}/e2e-17-referred-confirmation.png` });
+  const recd = await p2.evaluate(async () => {
+    const d = await LWAPI.get('/api/sync/bookings');
+    return (d.bookings || []).filter((b) => b.agent && String(b.agent).indexOf('LW-A-') === 0).length;
+  });
+  ok('referred booking carries agent code', recd >= 1, `agent-tagged=${recd}`);
+  await ctx2.close();
+
+  // agent sees the earning
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(2500);
+  const earnings = await page.textContent('#pg');
+  ok('agent dashboard shows earning', earnings.includes('Awaiting payout') && earnings.includes('Bookings credited'),
+    earnings.slice(0, 40));
+  await page.screenshot({ path: `${SHOTS}/e2e-18-agent-earnings.png` });
+
+  // admin console: commission settings + agents management
+  await page.click('#mb');
+  await page.waitForTimeout(250);
+  await page.click('.mn [data-auth=logout]');
+  await page.waitForTimeout(1200);
+  await login('demo.admin@lewura.test', 'LewuraDemo123!');
+  await page.evaluate(() => { location.hash = '#/admin'; });
+  await page.waitForTimeout(900);
+  ok('admin tabs render', (await page.textContent('#pg')).includes('Commission') && (await page.textContent('#pg')).includes('Agents'));
+  await page.click('[data-at=commission]');
+  await page.waitForTimeout(1200);
+  const commText = await page.textContent('#pg');
+  ok('commission page shows split', commText.includes('Current split') && commText.includes('30%'), commText.slice(0, 50));
+  await page.fill('#ad_plat', '30');
+  await page.fill('#ad_ag', '10');
+  await page.click('[data-aset]');
+  await page.waitForTimeout(1200);
+  ok('commission settings saved', (await page.textContent('#pg')).includes('Current split'));
+  await page.click('[data-at=agents]');
+  await page.waitForTimeout(1500);
+  const agentsAdmin = await page.textContent('#pg');
+  ok('admin agents table lists agent', agentsAdmin.includes('LW-A-') && agentsAdmin.includes('Record payout'), '');
+  await page.screenshot({ path: `${SHOTS}/e2e-19-admin-agents.png` });
+
   // ── 9. health checks ─────────────────────────────────────────────────
   ok('no uncaught page errors', pageErrors.length === 0, pageErrors.slice(0, 3).join(' | '));
   ok('no unexpected API errors', apiErrors.length === 0, apiErrors.slice(0, 5).join(' | '));

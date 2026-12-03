@@ -15,6 +15,23 @@ const listings = await prisma.listing.findMany({
 const dropL = listings.filter((l) => ids.includes(l.hostId) || /Test|Wizard|JPEG|E2E/i.test(l.title));
 for (const l of dropL) await prisma.listing.delete({ where: { id: l.id } });
 for (const id of ids) await prisma.user.delete({ where: { id } });
+// demo-account test bookings: paid stays recorded by e2e flows (agent-tagged
+// or orphaned by the listing deletions above)
+const demoIds = (await prisma.user.findMany({
+  where: { email: { in: keep } },
+  select: { id: true },
+})).map((u) => u.id);
+const droppedListings = dropL.map((l) => l.id);
+const stale = await prisma.booking.findMany({
+  where: {
+    guestId: { in: demoIds },
+    kind: 'STAY',
+    OR: [{ listingId: { in: droppedListings } }, { listingId: null, agentCode: { not: null } }],
+  },
+  select: { id: true },
+});
+for (const b of stale) await prisma.booking.delete({ where: { id: b.id } });
+console.log(`removed ${stale.length} stale demo bookings`);
 const left = await prisma.listing.count({ where: { syncedFromProto: true } });
 console.log(`deleted ${dropL.length} test listings, ${ids.length} test users; synced listings left: ${left}`);
 await prisma.$disconnect();

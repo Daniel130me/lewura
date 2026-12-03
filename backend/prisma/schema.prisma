@@ -67,9 +67,23 @@ enum DiscountKind {
   MONTHLY // 15% for stays of 28 nights or more
 }
 
+// Agent programme. Admin sets ONE platform commission percentage and ONE
+// agent percentage platform-wide; the agent cut is paid out of the platform
+// share (e.g. 30% platform with a 10% agent → 20% net platform).
+enum AgentStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum EarningStatus {
+  EARNED // payment captured, awaiting payout
+  PAID_OUT // marked paid by an admin
+}
+
 model User {
-  id              String   @id @default(cuid())
-  email           String   @unique
+  agentProfile    AgentProfile?
+  id              String        @id @default(cuid())
+  email           String        @unique
   emailVerifiedAt DateTime?
   passwordHash    String? // null until the "create password" step completes
   firstName       String?
@@ -79,23 +93,23 @@ model User {
   dob             DateTime?
   // NIN — the raw number is never stored. We keep a peppered SHA-256 hash
   // (integrity/dupe check) and the last 3 digits (display). See lib/nin.ts.
-  ninHash       String?
-  ninLast3      String?
-  ninVerifiedAt DateTime?
-  role          String    @default("user") // "user" | "admin" (admin review console)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  ninHash         String?
+  ninLast3        String?
+  ninVerifiedAt   DateTime?
+  role            String        @default("user") // "user" | "admin" (admin review console)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 
-  listings        Listing[]
-  bookings        Booking[]
-  storedObjects   StoredObject[]
-  verifications   EmailVerification[]
-  wishlist        WishlistItem[]
-  reviews         Review[]
-  protoBookings   ProtoBooking[]
-  protoWishlist   ProtoWishlist?
-  hostBank        HostBank?
-  providerApps    ProviderApp[]
+  listings      Listing[]
+  bookings      Booking[]
+  storedObjects StoredObject[]
+  verifications EmailVerification[]
+  wishlist      WishlistItem[]
+  reviews       Review[]
+  protoBookings ProtoBooking[]
+  protoWishlist ProtoWishlist?
+  hostBank      HostBank?
+  providerApps  ProviderApp[]
 
   @@index([email])
 }
@@ -115,15 +129,16 @@ model EmailVerification {
 }
 
 model Listing {
-  id           String       @id @default(cuid())
-  hostId       String
-  host         User         @relation(fields: [hostId], references: [id], onDelete: Cascade)
-  type         ListingType  @default(STAY)
-  status       ListingStatus @default(DRAFT)
+  agentListings AgentListing[]
+  id            String         @id @default(cuid())
+  hostId        String
+  host          User           @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  type          ListingType    @default(STAY)
+  status        ListingStatus  @default(DRAFT)
 
   // Core content
-  title        String   @db.VarChar(60)
-  description  String   @db.Text
+  title        String @db.VarChar(60)
+  description  String @db.Text
   city         String // Lekki | Victoria Island | Ikeja
   address      String // private — only revealed to guests with a booking
   propertyType String // Apartment | Penthouse | Villa | Studio | Townhouse | Loft
@@ -156,27 +171,26 @@ model Listing {
   photos Json
 
   // Pricing (see src/lib/pricing.ts)
-  pricePerNight      Int
-  cautionFee         Int           @default(0) // refundable, held separately
-  weekendPrice       Int? // absolute nightly price for Fri/Sat nights when set
-  agentCommissionPct Int           @default(0) // stored only — no payout engine yet (flagged)
-  discount           DiscountKind  @default(NONE)
+  pricePerNight Int
+  cautionFee    Int          @default(0) // refundable, held separately
+  weekendPrice  Int? // absolute nightly price for Fri/Sat nights when set
+  discount      DiscountKind @default(NONE)
 
   // Verification evidence (private to host + Lewura admins)
-  utilityBill           Json? // {type, key?, fileName}
-  idVerified            Boolean @default(false) // "auth" check
-  walkthroughVerified   Boolean @default(false) // "walk" check
-  locationVerified      Boolean @default(false) // "loc" check
-  verificationHistory   Json? // [{at, actor, action, from, to, reason}]
-  verifiedAt            DateTime?
+  utilityBill         Json? // {type, key?, fileName}
+  idVerified          Boolean   @default(false) // "auth" check
+  walkthroughVerified Boolean   @default(false) // "walk" check
+  locationVerified    Boolean   @default(false) // "loc" check
+  verificationHistory Json? // [{at, actor, action, from, to, reason}]
+  verifiedAt          DateTime?
 
   // Prototype-parity fields (the single-page client keeps a richer document;
   // these columns keep queries cheap and protoJson keeps the round-trip lossless)
-  policyKind     String? // 'flex' | 'mod'
-  mediaApproved  Boolean @default(false)
-  evidenceDocs   Json? // [{name}]
-  blockedRanges  Json? // [["YYYY-MM-DD","YYYY-MM-DD"]]
-  protoJson      Json?
+  policyKind      String? // 'flex' | 'mod'
+  mediaApproved   Boolean @default(false)
+  evidenceDocs    Json? // [{name}]
+  blockedRanges   Json? // [["YYYY-MM-DD","YYYY-MM-DD"]]
+  protoJson       Json?
   syncedFromProto Boolean @default(false)
 
   // Cached aggregates (kept in sync on review writes; seeds are illustrative)
@@ -229,12 +243,12 @@ model Provider {
 }
 
 model Booking {
-  id   String @id @default(cuid())
-  code String @unique // public reference, "LW-XXXXXX"
+  id   String      @id @default(cuid())
+  code String      @unique // public reference, "LW-XXXXXX"
   kind BookingKind @default(STAY)
 
   guestId String
-  guest   User    @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  guest   User   @relation(fields: [guestId], references: [id], onDelete: Cascade)
 
   // Stay booking target (mutually exclusive with providerId)
   listingId String?
@@ -263,14 +277,27 @@ model Booking {
   totalAmount Int
   status      BookingStatus @default(PENDING_PAYMENT)
 
+  // Agent attribution (referral link ?agent=CODE). Commission percentages
+  // come from PlatformSettings at payment time and are snapshotted here so
+  // later settings changes never rewrite history.
+  agentProfileId         String?
+  agentProfile           AgentProfile? @relation(fields: [agentProfileId], references: [id], onDelete: SetNull)
+  agentCode              String?
+  commissionBase         Int? // amount the percentages apply to (excludes refundable caution fee)
+  platformCommissionKobo Int? // gross platform commission
+  agentCommissionKobo    Int? // agent cut, paid from the platform share
+  commissionSnapshot     Json? // {platformPct, agentPct, base}
+
   payment Payment?
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  agentEarning AgentEarning?
 
   @@index([guestId])
   @@index([listingId])
   @@index([providerId])
+  @@index([agentProfileId])
 }
 
 model Payment {
@@ -285,11 +312,63 @@ model Payment {
   createdAt DateTime @default(now())
 }
 
+// Singleton row (id = "global") — the ONLY source of commission percentages.
+model PlatformSettings {
+  id                    String   @id @default("global")
+  platformCommissionPct Int      @default(30) // gross platform commission on every stay payment
+  agentCommissionPct    Int      @default(10) // agent cut, taken from the platform share
+  updatedAt             DateTime @updatedAt
+}
+
+model AgentProfile {
+  id        String         @id @default(cuid())
+  userId    String         @unique
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  code      String         @unique // "LW-A-XXXX" — public referral code
+  status    AgentStatus    @default(ACTIVE)
+  listings  AgentListing[]
+  earnings  AgentEarning[]
+  createdAt DateTime       @default(now())
+  bookings  Booking[]
+
+  @@index([status])
+}
+
+// Listings an agent has chosen to promote; the referral link is scoped per
+// listing so bookings can be attributed automatically.
+model AgentListing {
+  id        String       @id @default(cuid())
+  agentId   String
+  agent     AgentProfile @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  listingId String
+  listing   Listing      @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  clicks    Int          @default(0)
+  createdAt DateTime     @default(now())
+
+  @@unique([agentId, listingId])
+  @@index([listingId])
+}
+
+// One row per attributed PAID booking (bookingId unique → no double credits).
+model AgentEarning {
+  id         String        @id @default(cuid())
+  bookingId  String        @unique
+  booking    Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  agentId    String
+  agent      AgentProfile  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  amountKobo Int
+  status     EarningStatus @default(EARNED)
+  paidAt     DateTime?
+  createdAt  DateTime      @default(now())
+
+  @@index([agentId])
+}
+
 model WishlistItem {
   userId    String
-  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   listingId String
-  listing   Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
 
   @@id([userId, listingId])
@@ -310,7 +389,6 @@ model StoredObject {
 
   @@index([uploaderId])
 }
-
 
 // ── Prototype-client sync store ────────────────────────────────────────────
 // The single-page client keeps bookings/wishlist/etc. in localStorage. These

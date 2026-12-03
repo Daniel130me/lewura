@@ -248,6 +248,37 @@
   };
   window.LWAPI = A;
   window.LWsync = SYNC;
+  // Index helpers for agent pages (real listing ids ↔ local listing indices).
+  window.LWsidOf = sidOf;
+  window.LWindexOf = indexOfLsid;
+  /** Report a completed prototype-flow booking: records a real Booking +
+      Payment and credits the agent commission split server-side. */
+  SYNC.reportBooking = function (b) {
+    if (!A.tok() || !b || !b.q) return;
+    try {
+      // prototype seed listings have no server row — nothing to record
+      if (String(sidOf(b.stay)).indexOf('seed:') === 0) return;
+      A.send('/api/bookings/record', 'POST', {
+        id: b.id,
+        listingSid: sidOf(b.stay),
+        checkIn: b.ci,
+        checkOut: b.co,
+        guests: b.g,
+        q: b.q,
+        agentCode: (b.agent || '').toUpperCase() || '',
+        payRef: (b.pay && b.pay.ref) || '',
+      }).catch(function () {});
+    } catch (e) { /* fail-open */ }
+  };
+  /** Fire-and-forget click attribution when a listing opens via ?agent=CODE. */
+  SYNC.trackAgent = function (i) {
+    var code = '';
+    try { code = (localStorage.getItem('lw_agent') || '').toUpperCase(); } catch (e) {}
+    if (!code) return;
+    try {
+      A.send('/api/agents/track', 'POST', { code: code, listingId: sidOf(i) }).catch(function () {});
+    } catch (e) { /* fail-open */ }
+  };
   window.LWboot = function () {
     // Cookie-session restore first: preview browsers often clear localStorage
     // but keep cookies, so the session survives.

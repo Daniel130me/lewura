@@ -466,7 +466,6 @@ function listingColumns(s: unknown[], x: ProtoX) {
   const quiet = rules.find((r) => /^Quiet hours:/i.test(r));
   const quietTimes = quiet ? quiet.replace(/^Quiet hours:\s*/i, '').split(/\s+to\s+/) : null;
   const base = Number(s[5]) > 0 ? Number(s[5]) : 0;
-  const commAmt = x.extras?.comm?.on ? Number(x.extras.comm.amt) || 0 : 0;
   return {
     title: String(s[0] ?? 'Untitled listing').slice(0, 60),
     city: String(s[1] ?? 'Lekki'),
@@ -491,7 +490,6 @@ function listingColumns(s: unknown[], x: ProtoX) {
     bedroomLock: Boolean(x.extras?.lock),
     cautionFee: Number(x.extras?.caution) || 0,
     weekendPrice: x.extras?.wk?.on ? Number(x.extras.wk.amt) || null : null,
-    agentCommissionPct: base > 0 && commAmt > 0 ? Math.round((commAmt / base) * 100) : 0,
     discount: (DISC_MAP[x.extras?.disc?.k ?? 'none'] ?? 'NONE') as 'NONE' | 'NEW_LISTING' | 'WEEKLY' | 'MONTHLY',
     policyKind: x.pol === 'mod' ? 'mod' : 'flex',
     utilityBill: x.extras?.utility?.type ? { type: x.extras.utility.type, fileName: x.evid?.[0]?.name ?? null } : undefined,

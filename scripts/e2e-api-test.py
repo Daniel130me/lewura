@@ -11,7 +11,7 @@ def req(method, path, body=None, token=None, raw=False):
     r.add_header("content-type", "application/json")
     if token: r.add_header("authorization", "Bearer " + token)
     try:
-        with urllib.request.urlopen(r) as resp:
+        with urllib.request.urlopen(r, timeout=15) as resp:
             b = resp.read()
             return resp.status, (b if raw else (json.loads(b) if b else {}))
     except urllib.error.HTTPError as e:
@@ -144,6 +144,84 @@ ok("owner resubmit", s == 200 and d.get("vs") == "pending" and d["x"]["hist"][-1
 # blocks update
 s, d = req("PUT", f"/api/sync/listings/{lid}/blocks", {"ranges": [["2026-12-20", "2026-12-22"]]}, token=tok)
 ok("blocks update", s == 200 and d.get("saved") == 1)
+
+# ── agent programme ───────────────────────────────────────────────────────
+s, d = req("POST", "/api/sync/decisions", {"id": lid, "action": "approve", "reason": ""}, token=atok)
+ok("re-approve for agent flow", s == 200 and d.get("vs") == "verified")
+
+s, d = req("GET", "/api/admin/settings", token=atok)
+ok("settings defaults 30/10", s == 200 and d.get("platformCommissionPct") == 30 and d.get("agentCommissionPct") == 10, str(d)[:80])
+s, d = req("GET", "/api/admin/settings", token=tok)
+ok("settings admin-only", s == 403)
+s, d = req("PUT", "/api/admin/settings", {"platformCommissionPct": 30, "agentCommissionPct": 10}, token=atok)
+ok("settings update", s == 200 and d.get("agentCommissionPct") == 10)
+s, d = req("PUT", "/api/admin/settings", {"platformCommissionPct": 10, "agentCommissionPct": 30}, token=atok)
+ok("agent > platform rejected", s == 400)
+
+s, d = req("POST", "/api/agents/activate", {}, token=tok)
+code = d.get("profile", {}).get("code", "")
+ok("agent activate", s in (200, 201) and code.startswith("LW-A-"), code)
+s, d = req("GET", "/api/agents/me", token=tok)
+ok("agent me", s == 200 and d["profile"]["code"] == code)
+s, d = req("GET", f"/api/agents/lookup?code={code}")
+ok("agent lookup public", s == 200 and d.get("agent") and d["agent"]["code"] == code)
+
+s, d = req("POST", "/api/agents/listings", {"listingId": lid}, token=tok)
+ok("agent promotes listing", s == 201, str(d)[:60])
+s, d = req("GET", "/api/agents/listings", token=tok)
+ok("agent listings row", s == 200 and any(it["listingId"] == lid for it in d.get("items", [])))
+s, d = req("POST", "/api/agents/track", {"code": code, "listingId": lid})
+ok("agent click tracked", s == 200)
+
+# record a paid booking through the referral link (adapter reportBooking)
+Q = {"n": 3, "st": 300000, "cl": 10000, "gf": 15500, "sf": 0, "dep": 50000, "nr": 325500, "tot": 375500, "items": []}
+rid = "LWR-" + "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
+body = {"id": rid, "listingSid": lid, "checkIn": "2026-12-10", "checkOut": "2026-12-13",
+        "guests": 2, "q": Q, "agentCode": code, "payRef": "LWR-" + rid[4:]}
+s, d = req("POST", "/api/bookings/record", body, token=tok)
+sp = d.get("split", {})
+ok("booking recorded", s == 200 and d.get("ok") is True and d.get("recorded") is True, str(sp)[:110])
+# 30% of 325500 = 97650 gross platform; agent 10% = 32550; platform net 65100
+ok("split 30/10 math", sp.get("base") == 325500 and sp.get("platformGross") == 97650
+   and sp.get("agent") == 32550 and sp.get("platformNet") == 65100 and sp.get("attributed") is True, str(sp)[:110])
+s, d = req("POST", "/api/bookings/record", body, token=tok)
+ok("re-push idempotent", s == 200 and d.get("recorded") is False, str(d)[:80])
+
+s, d = req("GET", "/api/agents/earnings", token=tok)
+ok("agent earning credited", any(e.get("bookingCode") == rid and e.get("amountKobo") == 32550
+                                 for e in d.get("items", [])), str(d)[:100])
+ok("earnings stats", d.get("stats", {}).get("lifetimeKobo") == 32550, str(d.get("stats"))[:80])
+
+# unknown agent code → booking records without attribution
+rid2 = "LWR-" + "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
+s, d = req("POST", "/api/bookings/record",
+           {"id": rid2, "listingSid": lid, "checkIn": "2026-12-14", "checkOut": "2026-12-15",
+            "guests": 2, "q": {**Q, "n": 1, "st": 100000, "nr": 125500, "tot": 175500},
+            "agentCode": "LW-A-ZZZZ"}, token=tok)
+ok("bad code → no attribution", s == 200 and d.get("split", {}).get("attributed") is False
+   and d["split"]["agent"] == 0, str(d.get("split"))[:80])
+
+# admin agents list, payout, suspension
+s, d = req("GET", "/api/admin/agents", token=atok)
+ok("admin agents list", s == 200 and any(a["code"] == code for a in d.get("items", [])))
+aid = [a for a in d["items"] if a["code"] == code][0]["id"]
+s, d = req("POST", f"/api/admin/agents/{aid}/pay-all", token=atok)
+ok("pay-all marked", s == 200 and d.get("marked", 0) >= 1, str(d)[:60])
+s, d = req("GET", "/api/agents/earnings", token=tok)
+ok("earning now PAID_OUT", any(e["bookingCode"] == rid and e["status"] == "PAID_OUT"
+                               for e in d.get("items", [])))
+s, d = req("POST", f"/api/admin/agents/{aid}/suspend", token=atok)
+ok("agent suspended", s == 200 and d.get("status") == "SUSPENDED")
+s, d = req("GET", f"/api/agents/lookup?code={code}")
+ok("suspended lookup hidden", s == 200 and d.get("agent") is None)
+rid3 = "LWR-" + "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
+s, d = req("POST", "/api/bookings/record",
+           {"id": rid3, "listingSid": lid, "checkIn": "2026-12-16", "checkOut": "2026-12-17",
+            "guests": 1, "q": {**Q, "n": 1, "st": 100000, "nr": 125500, "tot": 175500},
+            "agentCode": code}, token=tok)
+ok("suspended → no credit", s == 200 and d.get("split", {}).get("attributed") is False)
+s, d = req("POST", f"/api/admin/agents/{aid}/activate", token=atok)
+ok("agent reactivated", s == 200 and d.get("status") == "ACTIVE")
 
 # auth gates
 s, d = req("GET", "/api/sync/all")

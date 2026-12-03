@@ -10,6 +10,7 @@ cd /home/z/my-project/backend
 node /home/z/my-project/scripts/pg/boot.js > /tmp/lw-pg.log 2>&1 &
 sleep 12
 npx tsx scripts/seed-admin.ts || true
+npx tsx scripts/seed-agent.ts || true
 npx tsx src/server.ts > /tmp/lw-api.log 2>&1 &
 cd /home/z/my-project/frontend
 node server.js > /tmp/lw-web.log 2>&1 &

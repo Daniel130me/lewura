@@ -57,7 +57,9 @@ async function loadUser(userId: string): Promise<SessionUser | null> {
 }
 
 export async function attachUser(req: Request, _res: Response, next: NextFunction): Promise<void> {
-  const token = req.cookies?.[SESSION_COOKIE];
+  // Cookie session first, then an Authorization: Bearer token (the single-page
+  // adapter and API clients send the header; browsers keep the cookie).
+  const token = req.cookies?.[SESSION_COOKIE] || bearerToken(req);
   if (token) {
     const payload = verifySession(token);
     if (payload) {
@@ -66,6 +68,11 @@ export async function attachUser(req: Request, _res: Response, next: NextFunctio
     }
   }
   next();
+}
+
+function bearerToken(req: Request): string | null {
+  const header = req.headers.authorization || '';
+  return header.startsWith('Bearer ') ? header.slice(7) : null;
 }
 
 export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
