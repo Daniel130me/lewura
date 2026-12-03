@@ -266,7 +266,7 @@
         guests: b.g,
         q: b.q,
         agentCode: (b.agent || '').toUpperCase() || '',
-        payRef: (b.pay && b.pay.ref) || '',
+        payRef: (b.pay && b.pay.ref) || undefined,
       }).catch(function () {});
     } catch (e) { /* fail-open */ }
   };
@@ -288,6 +288,7 @@
         if (d && d.access_token && !A.tok()) {
           A.setSess(d);
           try { route(); } catch (e) {}
+          try { if (typeof loadProfile === 'function') loadProfile(); } catch (e) {}
         }
         SYNC.pullAll();
       })

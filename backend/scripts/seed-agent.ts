@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
@@ -22,6 +23,27 @@ async function main(): Promise<void> {
       emailVerifiedAt: new Date(),
     },
   });
+  // The demo agent is Tier 2 (KYC approved) so promoting works out of the box.
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { kycTier: 2, kycStatus: 'VERIFIED', kycDocType: 'NIN', kycDocLast4: '8901', kycLegalName: 'Amaka Obi', kycVerifiedAt: new Date() },
+  });
+  const agentNinHash = crypto.createHash('sha256').update('lewura-static-dev-pepper' + '12345678901').digest('hex');
+  const agentKyc = await prisma.kycSubmission.findFirst({ where: { userId: user.id, status: 'APPROVED' }, select: { id: true } });
+  if (!agentKyc) {
+    await prisma.kycSubmission.create({
+      data: {
+        userId: user.id,
+        docType: 'NIN',
+        docNumberHash: agentNinHash,
+        docLast4: '8901',
+        legalName: 'Amaka Obi',
+        status: 'APPROVED',
+        apiResult: { provider: 'dev-simulator', match: true, score: 100, checkedAt: new Date().toISOString(), manualFallback: false, details: 'Seeded demo identity' },
+        reviewedAt: new Date(),
+      },
+    });
+  }
   const profile = await prisma.agentProfile.upsert({
     where: { userId: user.id },
     update: { code: 'LW-A-DEMO' },

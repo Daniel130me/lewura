@@ -9,6 +9,7 @@ cd /home/z/my-project/backend
 [ -f .env ] || cp .env.dev .env
 node /home/z/my-project/scripts/pg/boot.js > /tmp/lw-pg.log 2>&1 &
 sleep 12
+npx prisma migrate deploy || true
 npx tsx scripts/seed-admin.ts || true
 npx tsx scripts/seed-agent.ts || true
 npx tsx scripts/seed-listings.ts || true

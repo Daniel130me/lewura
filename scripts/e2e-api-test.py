@@ -56,6 +56,17 @@ tok = d["access_token"]
 s, d = req("GET", f"/api/rest/v1/profiles?id=eq.{d['user']['id']}", token=tok)
 ok("profiles read", s == 200 and isinstance(d, list) and d and d[0]["full_name"] == "E2E Tester")
 
+# KYC bootstrap: the suite user needs Tier 2 before submitting a listing.
+s, d = req("POST", "/api/auth/v1/token?grant_type=password",
+           {"email": "demo.admin@lewura.test", "password": "LewuraDemo123!"})
+atok0 = d["access_token"]
+s, d = req("POST", "/api/kyc/identity", token=tok, body={"docType": "NIN", "docNumber": "12345678901", "legalName": "E2E Tester"})
+ok("kyc identity submitted", s == 201, "")
+s, d = req("GET", "/api/admin/kyc?status=API_MATCHED", token=atok0)
+_kycrow = next(i for i in d["items"] if i["user"]["email"] == email)
+s, d = req("POST", f"/api/admin/kyc/{_kycrow['id']}/approve", token=atok0, body={"note": "suite bootstrap"})
+ok("suite user Tier 2 (bootstrap)", s == 200, "")
+
 # wrong password path
 s, d = req("POST", "/api/auth/v1/token?grant_type=password",
            {"email": email, "password": "wrongwrong1"})
@@ -177,6 +188,86 @@ s, d = req("GET", "/api/listings/" + cid)
 ok("public listing detail by id", s == 200 and (d.get("listing") or {}).get("id") == cid, "")
 s, d = req("POST", "/api/agents/listings", body={"listingId": cid}, token=tok)
 ok("promote from catalog", s in (200, 201), "")
+
+# ── KYC Tier 2: gates, API verification, manual path, approval ──────────────
+
+kycEmail = "kyc-" + "".join(random.choices(string.ascii_lowercase + string.digits, k=8)) + "@lewura.test"
+s, d = req("POST", "/api/auth/onboard/code", {"email": kycEmail})
+kcode = str(d.get("code"))
+s, d = req("POST", "/api/auth/onboard/complete", {
+    "email": kycEmail, "code": kcode, "password": "E2ePassword123!",
+    "name": "Kyc Tester", "phone": "+2348020000031", "dob": "1993-03-03",
+    "country": "+234", "nin": "98765432109", "skipped": False})
+tok2 = d.get("access_token")
+ok("kyc user onboarded (tier 1)", s == 200 and bool(tok2), "")
+s, d = req("GET", "/api/kyc/me", token=tok2)
+ok("tier 1 status NONE", s == 200 and d.get("tier") == 1 and d.get("status") == "NONE", str(d.get("tier")))
+s, d = req("POST", "/api/agents/activate", token=tok2, body={})
+ok("tier 1 agent activation ok", s in (200, 201), "")
+s, d = req("GET", "/api/agents/catalog", token=tok2)
+ok("tier 1 catalog gated", s == 403 and d.get("error") == "KYC_REQUIRED", str(d.get("error")))
+s, d = req("POST", "/api/kyc/bank", token=tok2, body={"bankName": "GTBank", "accountNumber": "0123456789", "accountName": "Kyc Tester"})
+ok("tier 1 bank gated", s == 403 and d.get("error") == "KYC_REQUIRED", str(d.get("error")))
+# payment gate: tier 1 cannot record a paid booking
+s, d = req("GET", "/api/listings/" + cid)
+price = (d.get("listing") or {}).get("pricePerNight") or 100000
+_n = 3
+_st = price * _n
+_q = {"n": _n, "st": _st, "cl": 10000, "gf": round((_st + 10000) * 0.05), "sf": 0, "dep": 0,
+      "nr": _st + 10000 + round((_st + 10000) * 0.05), "tot": _st + 10000 + round((_st + 10000) * 0.05), "items": []}
+_ci = (_dt.datetime.utcnow() + datetime.timedelta(days=31)).strftime("%Y-%m-%d")
+_co = (_dt.datetime.utcnow() + datetime.timedelta(days=34)).strftime("%Y-%m-%d")
+s, d = req("POST", "/api/bookings/record", body={"id": "KYCGATE-" + "".join(random.choices(string.digits, k=6)),
+          "listingSid": cid, "checkIn": _ci, "checkOut": _co, "guests": 2, "q": _q}, token=tok2)
+ok("tier 1 payment gated", s == 403 and d.get("error") == "KYC_REQUIRED", str(d.get("error")))
+# manual path: NIN ending 000 → API inconclusive → manual review
+s, d = req("POST", "/api/kyc/identity", token=tok2, body={"docType": "NIN", "docNumber": "11223340000", "legalName": "Kyc Tester"})
+ok("manual review path", s == 201 and d.get("status") == "MANUAL_REVIEW", str(d.get("status")))
+s, d = req("GET", "/api/admin/kyc?status=MANUAL_REVIEW", token=atok)
+man = next((i for i in d["items"] if i["user"]["email"] == kycEmail), None)
+ok("admin sees manual submission", man is not None, "")
+s, d = req("POST", f"/api/admin/kyc/{man['id']}/request-document", token=atok, body={})
+ok("admin requests document copy", s == 200, "")
+s, d = req("POST", f"/api/kyc/identity/{man['id']}/document", token=tok2, body={"fileName": "nin-copy.png"})
+ok("user attaches document copy", s == 200, "")
+s, d = req("POST", f"/api/admin/kyc/{man['id']}/approve", token=atok, body={"note": "manual check done"})
+ok("admin approves → tier 2", s == 200, "")
+s, d = req("GET", "/api/kyc/me", token=tok2)
+ok("user now Tier 2", s == 200 and d.get("tier") == 2 and (d.get("identity") or {}).get("docLast4") == "0000", str(d.get("tier")))
+# tier 2 passes the gates
+s, d = req("GET", "/api/agents/catalog", token=tok2)
+ok("tier 2 catalog open", s == 200, "")
+
+# ── escrow: guest pays (record) → release → Flutterwave-style payout ────────
+gtok = None
+s, d = req("POST", "/api/auth/v1/token?grant_type=password", {"email": "demo.guest@lewura.test", "password": "LewuraDemo123!"})
+gtok = d.get("access_token")
+ok("demo guest login", s == 200 and bool(gtok), "")
+bcode = "ESC-" + "".join(random.choices(string.digits, k=7))
+s, d = req("POST", "/api/bookings/record", body={"id": bcode, "listingSid": cid, "checkIn": _ci, "checkOut": _co,
+          "guests": 2, "q": _q}, token=gtok)
+ok("guest booking recorded", s == 200 and d.get("booking", {}).get("escrowState") == "HELD", str(d.get("booking")))
+s, d = req("POST", f"/api/bookings/{bcode}/release", token=gtok, body={})
+ok("escrow released to host", s == 200 and d.get("escrowState") == "RELEASED" and str(d.get("payoutRef", "")).startswith("FLWX"),
+   str(d.get("escrowState")))
+s, d = req("POST", f"/api/bookings/{bcode}/release", token=gtok, body={})
+ok("double release rejected", s == 409, str(d.get("error")))
+
+# ── agent self-referral block ─────────────────────────────────────────────────
+atok2 = None
+s, d = req("POST", "/api/auth/v1/token?grant_type=password", {"email": "demo.agent@lewura.test", "password": "LewuraDemo123!"})
+atok2 = d.get("access_token")
+s, d = req("GET", "/api/agents/listings", token=atok2)
+own = (d.get("items") or [{}])[0].get("listingId")
+selfcode = str((( (req("GET", "/api/kyc/me", token=atok2)[1] or {}).get("identity") or {})).get("docLast4") or "")
+prof = None
+s, d = req("GET", "/api/agents/me", token=atok2)
+prof = d.get("profile") or {}
+acode = prof.get("code") or "LW-A-DEMO"
+bcode2 = "SELF-" + "".join(random.choices(string.digits, k=7))
+s, d = req("POST", "/api/bookings/record", body={"id": bcode2, "listingSid": own, "checkIn": _ci, "checkOut": _co,
+          "guests": 2, "q": _q, "agentCode": acode}, token=atok2)
+ok("agent cannot book via own link", s == 409 and d.get("error") == "SELF_REFERRAL", str(d.get("error")))
 s, d = req("GET", f"/api/agents/lookup?code={code}")
 ok("agent lookup public", s == 200 and d.get("agent") and d["agent"]["code"] == code)
 

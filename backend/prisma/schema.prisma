@@ -96,6 +96,17 @@ model User {
   ninHash         String?
   ninLast3        String?
   ninVerifiedAt   DateTime?
+
+  // KYC (identity) tiers. Tier 1 = signed up, no identity check yet. Tier 2 =
+  // an approved identity document (NIN / driver's licence / international
+  // passport / voter's card). The published copy mirrors the latest APPROVED
+  // KycSubmission — changes only land here when an admin approves them.
+  kycTier         Int         @default(1)
+  kycStatus       String      @default("NONE") // NONE | PENDING | VERIFIED
+  kycDocType      String? // published identity document type
+  kycDocLast4     String? // last 4 chars of the document number (display)
+  kycLegalName    String? // name as it appears on the approved document
+  kycVerifiedAt   DateTime?
   role            String        @default("user") // "user" | "admin" (admin review console)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
@@ -110,6 +121,8 @@ model User {
   protoWishlist ProtoWishlist?
   hostBank      HostBank?
   providerApps  ProviderApp[]
+  kycSubmissions KycSubmission[]
+  bankAccounts   BankAccount[]
 
   @@index([email])
 }
@@ -173,7 +186,8 @@ model Listing {
   // Pricing (see src/lib/pricing.ts)
   pricePerNight Int
   cautionFee    Int          @default(0) // refundable, held separately
-  weekendPrice  Int? // absolute nightly price for Fri/Sat nights when set
+  weekendPrice  Int? // absolute nightly price for Fri/Sat nights when set (legacy)
+  weekendPct    Int? // host-set weekend surcharge percent applied to Fri/Sat/Sun nights
   discount      DiscountKind @default(NONE)
 
   // Verification evidence (private to host + Lewura admins)
@@ -289,6 +303,14 @@ model Booking {
   commissionSnapshot     Json? // {platformPct, agentPct, base}
 
   payment Payment?
+
+  // Escrow: guest payments are held by the platform until the guest approves
+  // the release to the host (prototype: release triggers a Flutterwave-style
+  // transfer to the host's approved payout account).
+  escrowState     String?   // HELD | RELEASED — set when the booking is paid
+  escrowReleasedAt DateTime?
+  hostPayoutKobo  Int? // amount transferred to the host on release
+  payoutRef       String? // Flutterwave transfer reference (simulated in dev)
 
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
@@ -417,6 +439,55 @@ model HostBank {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   data      Json // {bank, last4, name} — full number never leaves the client
   updatedAt DateTime @updatedAt
+}
+
+// KYC identity submission. One row per attempt: the identity-API result is
+// stored with the submission, admins approve or reject (optionally requesting
+// a document copy for the manual path), and approval publishes the identity
+// onto the user (Tier 2). Re-submitting (a "change") creates a NEW pending
+// row — the previously approved identity stays published until an admin
+// approves the change.
+model KycSubmission {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  docType      String // NIN | DRIVERS_LICENSE | INTERNATIONAL_PASSPORT | VOTERS_CARD
+  docNumberHash String // peppered SHA-256 — raw number never stored
+  docLast4     String // display only
+  legalName    String // full name as printed on the document
+  dob          String? // YYYY-MM-DD when the document carries one
+  status       String   @default("PENDING_API") // PENDING_API | API_MATCHED | API_MISMATCH | MANUAL_REVIEW | APPROVED | REJECTED
+  apiResult    Json? // {provider, match, score?, checkedAt, details}
+  docCopyName  String? // prototype: file name of the uploaded copy (simulated storage)
+  documentRequested Boolean @default(false) // admin asked for the copy (manual path)
+  reviewerNote String?
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  createdAt    DateTime @default(now())
+
+  @@index([userId])
+  @@index([status])
+}
+
+// Payout bank account. KYC Tier 2 is required before one can be submitted.
+// Every add/change is a pending row an admin must approve; the latest
+// APPROVED row is the published account used for payouts.
+model BankAccount {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bankName      String
+  accountNumber String // stored in full for the payout provider; UI masks it
+  accountName   String
+  status        String   @default("PENDING") // PENDING | APPROVED | REJECTED
+  isPublished   Boolean  @default(false)
+  reviewerNote  String?
+  reviewedBy    String?
+  reviewedAt    DateTime?
+  createdAt     DateTime @default(now())
+
+  @@index([userId])
+  @@index([status])
 }
 
 model ProviderApp {

@@ -442,6 +442,14 @@ function vsToStatus(vs: string): 'DRAFT' | 'PENDING' | 'REREVIEW' | 'ACTIVE' | '
   return map[vs] ?? 'PENDING';
 }
 
+async function requireTier2User(req: Request): Promise<void> {
+  if (!req.user?.id) return; // handled by requireAuth on the route itself
+  const u = await prisma.user.findUnique({ where: { id: req.user.id }, select: { kycTier: true } });
+  if (!u || u.kycTier < 2) {
+    throw new ApiError(403, 'KYC_REQUIRED', 'Verify your identity (Tier 2) before listing a property');
+  }
+}
+
 function statusToVs(status: string): string {
   const map: Record<string, string> = {
     DRAFT: 'draft', PENDING: 'pending', REREVIEW: 'rereview',
@@ -478,6 +486,10 @@ function listingColumns(s: unknown[], x: ProtoX) {
     bathrooms: Number(s[3]) || 1,
     maxGuests: Number(s[4]) || 1,
     pricePerNight: base,
+    weekendPct: (() => {
+      const pct = Number((x as { wkPct?: unknown }).wkPct);
+      return Number.isFinite(pct) && pct > 0 && pct <= 100 ? Math.round(pct) : null;
+    })(),
     description: String(x.desc ?? ''),
     address: String(x.addr ?? ''),
     propertyType: String(x.type ?? 'Apartment'),
@@ -602,6 +614,7 @@ syncRoutes.get('/api/sync/bank', async (req: Request, res: Response, next: NextF
 
 syncRoutes.put('/api/sync/bank', writeLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
+    await requireTier2User(req);
     const user = await requireBearer(req);
     const bank = req.body?.bank;
     if (!bank || typeof bank !== 'object') throw new ApiError(400, 'validation_failed', 'Invalid bank details');
@@ -646,6 +659,7 @@ syncRoutes.post('/api/sync/demand', limiter(30), async (req: Request, res: Respo
 // Create a listing from the client's prototype document.
 syncRoutes.post('/api/sync/listings', writeLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
+    await requireTier2User(req);
     const user = await requireBearer(req);
     const s = Array.isArray(req.body?.s) ? req.body.s : null;
     const x: ProtoX = req.body?.x ?? {};

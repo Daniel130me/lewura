@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { prisma } from '../src/lib/prisma.js';
 import { hashPassword } from '../src/lib/auth.js';
 
@@ -21,9 +22,10 @@ async function main() {
     },
   });
   // Demo guest — used by the e2e suites and the referral-link journey.
-  await prisma.user.upsert({
+  // Tier 2 (KYC approved) so the demo booking flow works out of the box.
+  const guest = await prisma.user.upsert({
     where: { email: 'demo.guest@lewura.test' },
-    update: { emailVerifiedAt: new Date(), passwordHash },
+    update: { emailVerifiedAt: new Date(), passwordHash, kycTier: 2, kycStatus: 'VERIFIED' },
     create: {
       email: 'demo.guest@lewura.test',
       passwordHash,
@@ -31,8 +33,31 @@ async function main() {
       emailVerifiedAt: new Date(),
       firstName: 'Tola',
       lastName: 'Ade',
+      kycTier: 2,
+      kycStatus: 'VERIFIED',
     },
   });
+  const guestNinHash = crypto.createHash('sha256').update('lewura-static-dev-pepper' + '22112211221').digest('hex');
+  const guestKyc = await prisma.kycSubmission.findFirst({ where: { userId: guest.id, status: 'APPROVED' }, select: { id: true } });
+  if (!guestKyc) {
+    await prisma.kycSubmission.create({
+      data: {
+        userId: guest.id,
+        docType: 'NIN',
+        docNumberHash: guestNinHash,
+        docLast4: '1221',
+        legalName: 'Tola Ade',
+        status: 'APPROVED',
+        apiResult: { provider: 'dev-simulator', match: true, score: 100, checkedAt: new Date().toISOString(), manualFallback: false, details: 'Seeded demo identity' },
+        reviewedBy: null,
+        reviewedAt: new Date(),
+      },
+    });
+    await prisma.user.update({
+      where: { id: guest.id },
+      data: { kycDocType: 'NIN', kycDocLast4: '1221', kycLegalName: 'Tola Ade', kycVerifiedAt: new Date() },
+    });
+  }
   // Make sure the older demo accounts are verified + non-admin.
   await prisma.user.updateMany({
     where: { email: { in: ['demo.host@lewura.test', 'demo.guest@lewura.test'] }, emailVerifiedAt: null },

@@ -16,6 +16,7 @@ import { uploadsRoutes } from './routes/uploads.routes.js';
 import { wishlistRoutes } from './routes/wishlist.routes.js';
 import { agentsRoutes } from './routes/agents.routes.js';
 import { adminRoutes } from './routes/admin.routes.js';
+import { kycRoutes } from './routes/kyc.routes.js';
 import { filesRoutes, onboardRoutes, protoAuthRoutes, syncRoutes } from './routes/proto-sync.routes.js';
 
 /**
@@ -58,6 +59,7 @@ export function createApp(): express.Express {
   // reaches them, which would 401 the public agent endpoints.
   app.use(agentsRoutes);
   app.use(adminRoutes);
+  app.use(kycRoutes);
   app.use(filesRoutes);
   app.use(listingsRoutes);
   app.use(providersRoutes);

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
@@ -115,6 +116,65 @@ async function main(): Promise<void> {
       ninVerifiedAt: new Date(),
     },
   });
+  // The demo host is Tier 2 with an approved payout account so escrow
+  // releases can pay out in the demo.
+  await prisma.user.update({
+    where: { id: host.id },
+    data: { kycTier: 2, kycStatus: 'VERIFIED', kycDocType: 'DRIVERS_LICENSE', kycDocLast4: '7G2K', kycLegalName: 'Chidi Bello', kycVerifiedAt: new Date() },
+  });
+  const hostKycHash = crypto.createHash('sha256').update('lewura-static-dev-pepper' + 'LAG-88290-11').digest('hex');
+  const hostKyc = await prisma.kycSubmission.findFirst({ where: { userId: host.id, status: 'APPROVED' }, select: { id: true } });
+  if (!hostKyc) {
+    await prisma.kycSubmission.create({
+      data: {
+        userId: host.id,
+        docType: 'DRIVERS_LICENSE',
+        docNumberHash: hostKycHash,
+        docLast4: '7G2K',
+        legalName: 'Chidi Bello',
+        status: 'APPROVED',
+        apiResult: { provider: 'dev-simulator', match: true, score: 100, checkedAt: new Date().toISOString(), manualFallback: false, details: 'Seeded demo identity' },
+        reviewedAt: new Date(),
+      },
+    });
+  }
+  const hostBank = await prisma.bankAccount.findFirst({ where: { userId: host.id, status: 'APPROVED', isPublished: true }, select: { id: true } });
+  if (!hostBank) {
+    await prisma.bankAccount.create({
+      data: { userId: host.id, bankName: 'GTBank', accountNumber: '0123456789', accountName: 'Chidi Bello', status: 'APPROVED', isPublished: true, reviewedAt: new Date() },
+    });
+  }
+  // Coordinates for the client map (GEO) — keep in sync with the client.
+  const GEO: Record<string, [number, number]> = {
+    Lekki: [6.4478, 3.4723],
+    'Victoria Island': [6.4281, 3.4219],
+    Ikeja: [6.6018, 3.3515],
+    Ikoyi: [6.457, 3.4316],
+    Yaba: [6.5095, 3.3711],
+    Ajah: [6.4667, 3.5667],
+  };
+  // Proto document so signed-in browsers merge these listings deterministically.
+  const protoFor = (l: (typeof LISTINGS)[number]) => ({
+    s: [l.title, l.city, l.bedrooms, l.beds, l.maxGuests, l.pricePerNight, 0, 0, Math.abs(l.title.length * 17) % 360, ''],
+    x: {
+      type: l.propertyType, beds: l.beds, amen: l.amenities.slice(0, 8),
+      rules: ['No parties', 'No smoking'], desc: l.description, addr: l.address.replace('SEED: ', ''),
+      geo: GEO[l.city] || [6.45, 3.47], pol: 'flex',
+      host: { name: 'Chidi Bello', verified: true }, vs: 'verified', reason: '',
+      checks: { auth: 1, walk: 1, loc: 1 }, evid: [],
+      media: { n: 3, ok: true, names: [] }, owner: 'server', hist: [], blocks: [],
+      from: new Date().toISOString().slice(0, 10), wkPct: ['Executive Penthouse in the Sky', 'Seaside Flat at Elegushi'].includes(l.title) ? 15 : 0,
+    },
+  });
+  for (const l of LISTINGS) {
+    await prisma.listing.updateMany({ where: { address: l.address }, data: { protoJson: protoFor(l) as object, syncedFromProto: true } });
+  }
+
+  // Weekend surcharge on two seeded listings (host-set percentage).
+  await prisma.listing.updateMany({
+    where: { title: { in: ['Executive Penthouse in the Sky', 'Seaside Flat at Elegushi'] } },
+    data: { weekendPct: 15 },
+  });
   const marker = await prisma.listing.count({ where: { address: { startsWith: 'SEED:' } } });
   if (marker >= LISTINGS.length) {
     console.log(`Demo listings already present: ${marker}`);
@@ -134,6 +194,8 @@ async function main(): Promise<void> {
         smokingAllowed: false,
         partiesAllowed: false,
         photos: [],
+        protoJson: protoFor(l) as object,
+        syncedFromProto: true,
         policyKind: 'flex',
         idVerified: true,
         walkthroughVerified: true,

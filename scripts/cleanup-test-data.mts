@@ -33,5 +33,12 @@ const stale = await prisma.booking.findMany({
 for (const b of stale) await prisma.booking.delete({ where: { id: b.id } });
 console.log(`removed ${stale.length} stale demo bookings`);
 const left = await prisma.listing.count({ where: { syncedFromProto: true } });
-console.log(`deleted ${dropL.length} test listings, ${ids.length} test users; synced listings left: ${left}`);
+console.log(`deleted ${dropL.length} test listings, ${ids.length} test users; synced listings left: ${left}`);;
+  // Purge demo.guest accumulated e2e bookings so journeys stay repeatable.
+  const demoGuest = await prisma.user.findUnique({ where: { email: 'demo.guest@lewura.test' }, select: { id: true } });
+  if (demoGuest) {
+    const gb = await prisma.booking.deleteMany({ where: { guestId: demoGuest.id } });
+    const gp = await prisma.protoBooking.deleteMany({ where: { userId: demoGuest.id } });
+    console.log('Purged demo.guest bookings: ' + gb.count + ' real, ' + gp.count + ' proto');
+  }
 await prisma.$disconnect();

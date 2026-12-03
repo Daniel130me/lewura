@@ -47,6 +47,7 @@ export const listingPayloadSchema = z.object({
   pricePerNight: z.coerce.number().int().min(1, 'Enter a price').max(10_000_000),
   cautionFee: z.coerce.number().int().min(0).max(1_000_000).default(0),
   weekendPrice: z.coerce.number().int().min(1).max(10_000_000).nullish(),
+  weekendPct: z.coerce.number().int().min(0).max(100).nullish(),
   discount: z.enum(['NONE', 'NEW_LISTING', 'WEEKLY', 'MONTHLY']).default('NONE'),
 
   // Verification evidence

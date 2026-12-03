@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { collectPayment, transferPayout } from '../lib/flutterwave.js';
 import { ApiError } from '../middleware/error.js';
 import { requireAuth } from '../middleware/auth.js';
 import { bookingCode, paymentReference } from '../lib/auth.js';
@@ -112,6 +113,7 @@ bookingsRoutes.post('/api/bookings', async (req, res) => {
           {
             pricePerNight: listing.pricePerNight,
             weekendPrice: listing.weekendPrice,
+            weekendPct: listing.weekendPct,
             cautionFee: listing.cautionFee,
             discount: listing.discount,
             addOnIds: input.addOnIds,
@@ -293,25 +295,120 @@ bookingsRoutes.post('/api/bookings/:code/pay', async (req, res) => {
       throw new ApiError(409, 'NOT_PAYABLE', 'This booking is not awaiting payment');
     }
 
-    // SIMULATED payment — always succeeds; no money moves. A real PSP would
-    // redirect the guest and confirm via webhook instead.
+    // KYC gate: guests must complete identity verification (Tier 2) before
+    // any payment leaves their account.
+    const guest = await tx.user.findUnique({ where: { id: booking.guestId }, select: { kycTier: true, email: true } });
+    if (!guest || guest.kycTier < 2) {
+      throw new ApiError(403, 'KYC_REQUIRED', 'Verify your identity (Tier 2) before paying for a stay');
+    }
+
+    // Flutterwave collects the guest payment (simulated without a key).
+    const collect = await collectPayment({
+      bookingCode: booking.code,
+      amountKobo: booking.totalAmount,
+      email: guest.email,
+    });
+    if (collect.status !== 'SUCCESS') {
+      // Live mode: the guest completes the Flutterwave checkout first; the
+      // webhook confirms the charge and the booking is then marked paid.
+      return { pending: true as const, paymentLink: collect.paymentLink, reference: collect.reference };
+    }
+
     const payment = await tx.payment.create({
       data: {
         bookingId: booking.id,
         method,
         status: 'SIMULATED_PAID',
         amount: booking.totalAmount,
-        reference: paymentReference(),
+        reference: collect.reference,
       },
     });
     const updated = await tx.booking.update({
       where: { id: booking.id },
-      data: { status: 'PAID' },
+      data: { status: 'PAID', escrowState: 'HELD' },
     });
     return { booking: updated, payment };
   });
 
+  if ('pending' in result && result.pending) {
+    // Live-mode checkout started — the guest follows the Flutterwave link.
+    res.json({ ok: true, pending: true, paymentLink: result.paymentLink, reference: result.reference });
+    return;
+  }
+
   res.json({ ok: true, booking: result.booking, payment: result.payment });
+});
+
+// ── Escrow release: the guest approves and funds move to the host ─────────
+//
+// The guest pays, Lewura holds the money in escrow. When the guest confirms
+// everything is intact, the hold is released and a Flutterwave transfer pays
+// out the host's share (total minus the refundable caution fee) to the host's
+// APPROVED payout bank account. Without a Flutterwave key the transfer is
+// simulated; the ledger fields still record the outcome.
+bookingsRoutes.post('/api/bookings/:code/release', requireAuth, async (req, res, next) => {
+  try {
+    const code = z.string().trim().max(16).parse(req.params.code);
+    const booking = await prisma.booking.findUnique({
+      where: { code },
+      include: { listing: { select: { hostId: true, title: true } }, payment: true },
+    });
+    if (!booking || booking.guestId !== req.user!.id) {
+      throw new ApiError(404, 'NOT_FOUND', 'Booking not found');
+    }
+    if (booking.status !== 'PAID' || booking.escrowState !== 'HELD') {
+      throw new ApiError(409, 'NOT_IN_ESCROW', 'This booking has no payment held in escrow');
+    }
+    if (!booking.listing) throw new ApiError(409, 'NO_LISTING', 'Service bookings release differently');
+    const hostId = booking.listing.hostId;
+
+    const payoutBank = await prisma.bankAccount.findFirst({
+      where: { userId: hostId, status: 'APPROVED', isPublished: true },
+      orderBy: { reviewedAt: 'desc' },
+    });
+    if (!payoutBank) {
+      throw new ApiError(409, 'NO_PAYOUT_ACCOUNT', 'The host has no approved payout account yet — the payment stays in escrow');
+    }
+
+    const caution = (() => {
+      try {
+        const b = booking.breakdown as { dep?: number } | null;
+        return b && typeof b.dep === 'number' ? b.dep : 0;
+      } catch {
+        return 0;
+      }
+    })();
+    const hostAmount = Math.max(booking.totalAmount - caution, 0);
+
+    const transfer = await transferPayout({
+      bankName: payoutBank.bankName,
+      accountNumber: payoutBank.accountNumber,
+      accountName: payoutBank.accountName,
+      amountKobo: hostAmount,
+      narration: `Lewura escrow release ${booking.code} ${booking.listing.title}`.slice(0, 100),
+    });
+
+    const updated = await prisma.booking.update({
+      where: { id: booking.id },
+      data: {
+        escrowState: transfer.status === 'SUCCESS' ? 'RELEASED' : 'HELD',
+        escrowReleasedAt: transfer.status === 'SUCCESS' ? new Date() : null,
+        hostPayoutKobo: transfer.status === 'SUCCESS' ? hostAmount : null,
+        payoutRef: transfer.reference,
+      },
+    });
+
+    res.json({
+      ok: true,
+      escrowState: updated.escrowState,
+      hostAmount,
+      payoutRef: transfer.reference,
+      mode: transfer.mode,
+      message: transfer.message,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 // ── Record a prototype-flow booking (client-side checkout) ────────────────
@@ -340,7 +437,7 @@ const recordSchema = z.object({
     items: z.array(z.object({ n: z.string(), p: z.coerce.number(), u: z.string() })).default([]),
   }).passthrough(),
   agentCode: z.string().trim().min(4).max(16).optional().or(z.literal('')),
-  payRef: z.string().trim().min(6).max(24).optional(),
+  payRef: z.string().trim().max(24).optional().or(z.literal('')),
   method: z.enum(['CARD', 'BANK_TRANSFER']).default('CARD'),
 });
 
@@ -358,6 +455,12 @@ bookingsRoutes.post('/api/bookings/record', async (req, res) => {
     throw new ApiError(409, 'NOT_BOOKABLE', 'This listing is not open for bookings');
   }
 
+  // KYC gate: guests must be Tier 2 verified before paying for a stay.
+  const guestUser = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { kycTier: true } });
+  if (!guestUser || guestUser.kycTier < 2) {
+    throw new ApiError(403, 'KYC_REQUIRED', 'Verify your identity (Tier 2) before paying for a stay');
+  }
+
   const existing = await prisma.booking.findUnique({ where: { code: input.id }, include: { payment: true } });
   if (existing && existing.status === 'PAID' && existing.payment) {
     res.json({ ok: true, recorded: false, booking: { code: existing.code, totalAmount: existing.totalAmount, status: existing.status } });
@@ -370,6 +473,11 @@ bookingsRoutes.post('/api/bookings/record', async (req, res) => {
   const agentCode = input.agentCode || null;
   if (agentCode) {
     const profile = await prisma.agentProfile.findUnique({ where: { code: agentCode } });
+    // An agent cannot book through their own referral link: no commission,
+    // no attribution, no self-dealing.
+    if (profile && profile.userId === req.user!.id) {
+      throw new ApiError(409, 'SELF_REFERRAL', 'You cannot book a stay through your own referral link');
+    }
     if (profile && profile.status === 'ACTIVE') {
       const promotes = await prisma.agentListing.findUnique({
         where: { agentId_listingId: { agentId: profile.id, listingId: listing.id } },
@@ -387,7 +495,7 @@ bookingsRoutes.post('/api/bookings/record', async (req, res) => {
     const booking = existing
       ? await tx.booking.update({
           where: { id: existing.id },
-          data: { status: 'PAID', agentProfileId, agentCode, commissionBase: base, platformCommissionKobo: split.platformGross, agentCommissionKobo, commissionSnapshot: { platformPct: settings.platformCommissionPct, agentPct: settings.agentCommissionPct, base } },
+          data: { status: 'PAID', escrowState: 'HELD', agentProfileId, agentCode, commissionBase: base, platformCommissionKobo: split.platformGross, agentCommissionKobo, commissionSnapshot: { platformPct: settings.platformCommissionPct, agentPct: settings.agentCommissionPct, base } },
         })
       : await tx.booking.create({
           data: {
@@ -402,6 +510,7 @@ bookingsRoutes.post('/api/bookings/record', async (req, res) => {
             breakdown: input.q as unknown as Prisma.InputJsonValue,
             totalAmount: input.q.tot,
             status: 'PAID',
+            escrowState: 'HELD',
             agentProfileId,
             agentCode,
             commissionBase: base,
@@ -435,7 +544,7 @@ bookingsRoutes.post('/api/bookings/record', async (req, res) => {
   res.json({
     ok: true,
     recorded: true,
-    booking: { code: result.booking.code, totalAmount: result.booking.totalAmount, status: result.booking.status },
+    booking: { code: result.booking.code, totalAmount: result.booking.totalAmount, status: result.booking.status, escrowState: result.booking.escrowState },
     split: { base, platformGross: split.platformGross, agent: agentCommissionKobo, platformNet: split.platformGross - agentCommissionKobo, attributed: Boolean(agentProfileId) },
   });
 });

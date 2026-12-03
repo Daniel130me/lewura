@@ -53,6 +53,9 @@ export const ADDONS: AddOn[] = [
 export type QuoteStayInput = {
   pricePerNight: number;
   weekendPrice: number | null;
+  /** Host-set weekend surcharge percent (Fri/Sat/Sun). Used when
+   *  weekendPrice is not set — the host chooses a % instead of an amount. */
+  weekendPct?: number | null;
   cautionFee: number;
   discount: DiscountKind;
   addOnIds: string[];
@@ -125,13 +128,17 @@ export function quoteStay(
   nightDates: Date[],
 ): Quote {
   const nights = nightDates.length;
-  const { pricePerNight, weekendPrice } = input;
+  const { pricePerNight, weekendPrice, weekendPct } = input;
+  const pct = weekendPct != null && weekendPct > 0 ? weekendPct : 0;
+  // Effective weekend rate: absolute price wins for legacy listings, the
+  // percentage surcharge applies otherwise.
+  const weekendRate = weekendPrice ?? (pct > 0 ? Math.round((pricePerNight * (100 + pct)) / 100) : null);
 
   let weekendNights = 0;
   let subtotal = 0;
   for (const night of nightDates) {
-    if (weekendPrice != null && isWeekendNight(night)) {
-      subtotal += weekendPrice;
+    if (weekendRate != null && isWeekendNight(night)) {
+      subtotal += weekendRate;
       weekendNights++;
     } else {
       subtotal += pricePerNight;

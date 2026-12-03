@@ -39,6 +39,14 @@ async function myProfile(userId: string) {
   });
 }
 
+/** Tier-2 gate: promoting requires an approved identity document. */
+async function requireTier2(userId: string) {
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { kycTier: true } });
+  if (!u || u.kycTier < 2) {
+    throw new ApiError(403, 'KYC_REQUIRED', 'Verify your identity (Tier 2) before promoting properties');
+  }
+}
+
 /** Aggregate stats used by the dashboard, the admin console and me(). */
 async function agentStats(agentId: string) {
   const [listings, clicks, earnings] = await Promise.all([
@@ -111,12 +119,15 @@ agentsRoutes.get('/api/agents/me', requireAuth, async (req, res, next) => {
 
 const addSchema = z.object({ listingId: z.string().min(1).max(40) });
 
+
+
 // Browsable catalogue of live listings an agent can pick to promote —
 // platform-wide, minus what this agent already promotes.
 agentsRoutes.get('/api/agents/catalog', requireAuth, async (req, res, next) => {
   try {
     const profile = await myProfile(req.user!.id);
     if (!profile) throw new ApiError(404, 'NOT_AGENT', 'Activate the agent account first');
+    await requireTier2(req.user!.id);
     const promoted = await prisma.agentListing.findMany({
       where: { agentId: profile.id },
       select: { listingId: true },
@@ -184,6 +195,7 @@ agentsRoutes.get('/api/agents/listings', requireAuth, async (req, res, next) => 
 
 agentsRoutes.post('/api/agents/listings', requireAuth, async (req, res, next) => {
   try {
+    await requireTier2(req.user!.id);
     const { listingId } = addSchema.parse(req.body);
     const profile = await myProfile(req.user!.id);
     if (!profile) throw new ApiError(404, 'NOT_AGENT', 'Activate the agent account first');
@@ -260,7 +272,8 @@ agentsRoutes.post('/api/agents/track', trackLimiter, async (req, res, next) => {
   try {
     const { code, listingId } = trackSchema.parse(req.body);
     const profile = await prisma.agentProfile.findUnique({ where: { code } });
-    if (profile && profile.status === 'ACTIVE') {
+    // Self-clicks never count (the agent cannot earn on their own bookings).
+    if (profile && profile.status === 'ACTIVE' && profile.userId !== req.user?.id) {
       await prisma.agentListing.updateMany({
         where: { agentId: profile.id, listingId },
         data: { clicks: { increment: 1 } },

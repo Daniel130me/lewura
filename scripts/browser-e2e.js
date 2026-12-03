@@ -101,6 +101,28 @@ const ok = (name, cond, extra = '') => {
   await page.click('#md [data-close]');
   await page.waitForTimeout(300);
 
+  // ── 3.5 KYC Tier 2 bootstrap for the test host (gates: list, pay, bank) ──
+  const api = (p, o) => fetch(BASE + p, Object.assign({ headers: { 'content-type': 'application/json' } }, o)).then(r => r.json());
+  const adm = tok2 => ({ 'content-type': 'application/json', authorization: 'Bearer ' + tok2 });
+  const admtok = (await api('/api/auth/v1/token?grant_type=password', { method: 'POST', body: JSON.stringify({ email: 'demo.admin@lewura.test', password: 'LewuraDemo123!' }) })).access_token;
+  ok('admin token for KYC bootstrap', !!admtok, '');
+  await page.evaluate(() => LWAPI.send('/api/kyc/identity', 'POST', { docType: 'NIN', docNumber: '12345678901', legalName: 'Browser Tester' }));
+  await page.waitForTimeout(700);
+  const kycList = await api('/api/admin/kyc?status=API_MATCHED', { headers: adm(admtok) });
+  const kycRow = (kycList.items || []).find(x => x.user.email && x.user.email.startsWith('browser-'));
+  ok('identity submission reached admin', !!kycRow, '');
+  await api('/api/admin/kyc/' + kycRow.id + '/approve', { method: 'POST', headers: adm(admtok), body: '{"note":"e2e"}' });
+  await page.evaluate(() => LWAPI.send('/api/kyc/bank', 'POST', { bankName: 'GTBank', accountNumber: '0123456789', accountName: 'Browser Tester' }));
+  await page.waitForTimeout(700);
+  const bkList = await api('/api/admin/bank-accounts?status=PENDING', { headers: adm(admtok) });
+  const bkRow = (bkList.items || []).find(x => x.accountName === 'Browser Tester');
+  ok('bank submission reached admin', !!bkRow, '');
+  await api('/api/admin/bank-accounts/' + bkRow.id + '/approve', { method: 'POST', headers: adm(admtok), body: '{}' });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(1800);
+  const tier = await page.evaluate(() => KYC.tier);
+  ok('host is Tier 2 after approval', tier === 2, `tier=${tier}`);
+
   // ── 4. listing wizard ────────────────────────────────────────────────
   await page.evaluate(() => { location.hash = '#/host/new'; });
   await page.waitForSelector('#wz_area', { timeout: 5000 });
@@ -323,8 +345,9 @@ const ok = (name, cond, extra = '') => {
   const guestStay = await p2.textContent('#pg');
   ok('referral chip shows on stay page', guestStay.includes('Referred by agent'));
   ok('guest lands on the promoted property', guestStay.includes(promotedTitle), promotedTitle || 'none');
-  await p2.fill('#d_ci', dateStr(21));
-  await p2.fill('#d_co', dateStr(24));
+  const off = 30 + (Math.floor(Date.now() / 1000) % 100); // unique window per run (seconds)
+  await p2.fill('#d_ci', dateStr(off));
+  await p2.fill('#d_co', dateStr(off + 3));
   await p2.waitForTimeout(500);
   await p2.click('[data-rsv]');
   await p2.waitForTimeout(600);
@@ -347,6 +370,18 @@ const ok = (name, cond, extra = '') => {
     return (d.bookings || []).filter((b) => b.agent && String(b.agent).indexOf('LW-A-') === 0).length;
   });
   ok('referred booking carries agent code', recd >= 1, `agent-tagged=${recd}`);
+  await p2.goto(BASE + '/#/trip', { waitUntil: 'networkidle' });
+  await p2.waitForTimeout(1500);
+  const relBid = await p2.evaluate(() => { const b = BK.find(y => y.escrow === 'HELD' && y.pay && y.pay.state === 'success') || BK.find(y => y.escrow === 'HELD'); return b ? b.id : null; });
+  ok('trip shows escrow held', !!relBid, `bid=${relBid}`);
+  await p2.click(`[data-escrel="${relBid}"]`);
+  await p2.waitForTimeout(500);
+  await p2.click('[data-yes]');
+  await p2.waitForTimeout(2000);
+  const relTxt = await p2.textContent('#pg');
+  const relState = await p2.evaluate((id) => { const b = BK.find(y => y.id === id); return b ? b.escrow : 'gone'; }, relBid);
+  const toastNow = await p2.evaluate(() => { const t = document.querySelector('.toast'); return t ? t.textContent : 'none'; });
+  ok('escrow released after guest approval', relState === 'RELEASED', `bk=${relState} toast=${toastNow}`);
   await ctx2.close();
 
   // agent sees the earning
@@ -356,6 +391,40 @@ const ok = (name, cond, extra = '') => {
   ok('agent dashboard shows earning', earnings.includes('Awaiting payout') && earnings.includes('Bookings credited'),
     earnings.slice(0, 40));
   await page.screenshot({ path: `${SHOTS}/e2e-18-agent-earnings.png` });
+
+  // ── 8.7 agent self-referral + tier gate UX ─────────────────────────────
+  // re-login as demo.agent right here and reload the agent dashboard state
+  await page.click('#mb');
+  await page.waitForTimeout(250);
+  await page.click('.mn [data-auth=logout]');
+  await page.waitForTimeout(1200);
+  await login('demo.agent@lewura.test', 'LewuraDemo123!');
+  await page.evaluate(() => { AGMD.loaded = 0; AGMD.loading = 0; AGMD.me = null; });
+  await page.evaluate(() => { location.hash = '#/agent'; });
+  for (let i = 0; i < 3; i++) { // wait until the dashboard really shows demo.agent's code
+    const mc = await page.evaluate(() => (AGMD.me || {}).code || '');
+    if (mc === 'LW-A-DEMO') break;
+    await page.evaluate(() => { AGMD.loaded = 0; AGMD.loading = 0; AGMD.me = null; location.hash = '#/profile'; });
+    await page.waitForTimeout(400);
+    await page.evaluate(() => { location.hash = '#/agent'; });
+    await page.waitForTimeout(1800);
+  }
+  const sessWho = await page.evaluate(() => { try { const t = (LWAPI.tok() || ''); const p = JSON.parse(atob(t.split('.')[1])); return p.email || p.sub || 'unknown'; } catch (e) { return 'tok-err ' + e; } });
+  await page.evaluate(() => { location.hash = '#/stay/0?agent=LW-A-DEMO'; });
+  await page.waitForTimeout(1400);
+  const ownCode = await page.evaluate(() => ({ stored: localStorage.getItem('lw_own_agent'), me: (AGMD.me || {}).code, loaded: AGMD.loaded }));
+  const stayTxt = await page.textContent('#pg');
+  ok('agent sees own-link warning', stayTxt.includes('Your own link'), `own=${JSON.stringify(ownCode)} tok=${sessWho} pg=${stayTxt.slice(0, 60)}`);
+  await page.evaluate(() => { location.hash = '#/agent'; });
+  await page.waitForTimeout(900);
+  await page.evaluate(() => { KYC.tier = 1; KYC.loaded = 1; });
+  await page.click('[data-agadd]');
+  await page.waitForTimeout(1000);
+  ok('tier-1 gate opens KYC modal', (await page.textContent('#md')).includes('Identity verification'), '');
+  await page.click('#md [data-close]');
+  await page.waitForTimeout(400);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(1800);
 
   // admin console: commission settings + agents management
   await page.click('#mb');
@@ -376,9 +445,13 @@ const ok = (name, cond, extra = '') => {
   await page.waitForTimeout(1200);
   ok('commission settings saved', (await page.textContent('#pg')).includes('Current split'));
   await page.click('[data-at=agents]');
-  await page.waitForTimeout(1500);
-  const agentsAdmin = await page.textContent('#pg');
-  ok('admin agents table lists agent', agentsAdmin.includes('LW-A-') && agentsAdmin.includes('Record payout'), '');
+  let agentsAdmin = '';
+  for (let i = 0; i < 10; i++) {
+    await page.waitForTimeout(500);
+    agentsAdmin = await page.textContent('#pg');
+    if (agentsAdmin.includes('LW-A-')) break;
+  }
+  ok('admin agents table lists agent', agentsAdmin.includes('LW-A-') && agentsAdmin.includes('Record payout'), agentsAdmin.slice(0, 120));
   await page.screenshot({ path: `${SHOTS}/e2e-19-admin-agents.png` });
 
   // ── 8.6 agent account badge ─────────────────────────────────────────
@@ -387,6 +460,13 @@ const ok = (name, cond, extra = '') => {
   await page.click('.mn [data-auth=logout]');
   await page.waitForTimeout(1200);
   await login('demo.agent@lewura.test', 'LewuraDemo123!');
+  // the browser test user is an agent too — verify the session is really demo.agent
+  let who = '';
+  for (let i = 0; i < 4 && !who.includes('demo.agent'); i++) {
+    who = await page.evaluate(() => (AS.sess && AS.sess.user && AS.sess.user.email) || '');
+    if (!who.includes('demo.agent')) await login('demo.agent@lewura.test', 'LewuraDemo123!');
+  }
+  ok('demo.agent session active', who.includes('demo.agent'), who || 'none');
   await page.evaluate(() => { location.hash = '#/profile'; });
   await page.waitForTimeout(1200);
   const profPage = await page.textContent('#pg');
