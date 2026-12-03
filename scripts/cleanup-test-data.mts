@@ -6,7 +6,7 @@ const testUsers = await prisma.user.findMany({
   where: { email: { contains: '@lewura.test' } },
   select: { id: true, email: true },
 });
-const keep = ['demo.host@lewura.test', 'demo.guest@lewura.test', 'demo.admin@lewura.test'];
+const keep = ['demo.host@lewura.test', 'demo.guest@lewura.test', 'demo.admin@lewura.test', 'demo.agent@lewura.test'];
 const ids = testUsers.filter((u) => !keep.includes(u.email)).map((u) => u.id);
 const listings = await prisma.listing.findMany({
   where: { syncedFromProto: true },
