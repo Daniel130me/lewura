@@ -169,6 +169,14 @@ s, d = req("GET", f"/api/rest/v1/profiles?id=eq.{myid}", token=tok)
 prof = (d or [{}])[0] if isinstance(d, list) else {}
 ok("profile badges agent", prof.get("is_agent") is True and prof.get("agent_code") == code
    and prof.get("agent_status") == "ACTIVE", str(prof.get("agent_code")))
+s, d = req("GET", "/api/agents/catalog", token=tok)
+ok("agent catalog lists live properties", s == 200 and len(d.get("items", [])) >= 5,
+   str(len(d.get("items", []))))
+cid = d["items"][0]["id"]
+s, d = req("GET", "/api/listings/" + cid)
+ok("public listing detail by id", s == 200 and (d.get("listing") or {}).get("id") == cid, "")
+s, d = req("POST", "/api/agents/listings", body={"listingId": cid}, token=tok)
+ok("promote from catalog", s in (200, 201), "")
 s, d = req("GET", f"/api/agents/lookup?code={code}")
 ok("agent lookup public", s == 200 and d.get("agent") and d["agent"]["code"] == code)
 

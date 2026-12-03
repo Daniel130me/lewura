@@ -20,6 +20,19 @@ async function main() {
       lastName: 'Admin',
     },
   });
+  // Demo guest — used by the e2e suites and the referral-link journey.
+  await prisma.user.upsert({
+    where: { email: 'demo.guest@lewura.test' },
+    update: { emailVerifiedAt: new Date(), passwordHash },
+    create: {
+      email: 'demo.guest@lewura.test',
+      passwordHash,
+      role: 'user',
+      emailVerifiedAt: new Date(),
+      firstName: 'Tola',
+      lastName: 'Ade',
+    },
+  });
   // Make sure the older demo accounts are verified + non-admin.
   await prisma.user.updateMany({
     where: { email: { in: ['demo.host@lewura.test', 'demo.guest@lewura.test'] }, emailVerifiedAt: null },

@@ -111,6 +111,42 @@ agentsRoutes.get('/api/agents/me', requireAuth, async (req, res, next) => {
 
 const addSchema = z.object({ listingId: z.string().min(1).max(40) });
 
+// Browsable catalogue of live listings an agent can pick to promote —
+// platform-wide, minus what this agent already promotes.
+agentsRoutes.get('/api/agents/catalog', requireAuth, async (req, res, next) => {
+  try {
+    const profile = await myProfile(req.user!.id);
+    if (!profile) throw new ApiError(404, 'NOT_AGENT', 'Activate the agent account first');
+    const promoted = await prisma.agentListing.findMany({
+      where: { agentId: profile.id },
+      select: { listingId: true },
+    });
+    const rows = await prisma.listing.findMany({
+      where: { status: 'ACTIVE', id: { notIn: promoted.map((p) => p.listingId) } },
+      orderBy: [{ featured: 'desc' }, { createdAt: 'desc' }],
+      take: 60,
+      select: {
+        id: true, title: true, city: true, pricePerNight: true,
+        propertyType: true, bedrooms: true, maxGuests: true, rating: true, photos: true,
+      },
+    });
+    const items = await Promise.all(rows.map(async (r) => ({
+      id: r.id,
+      title: r.title,
+      city: r.city,
+      pricePerNight: r.pricePerNight,
+      propertyType: r.propertyType,
+      bedrooms: r.bedrooms,
+      maxGuests: r.maxGuests,
+      rating: r.rating,
+      cover: await toCoverUrl(r.photos),
+    })));
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
 agentsRoutes.get('/api/agents/listings', requireAuth, async (req, res, next) => {
   try {
     const profile = await myProfile(req.user!.id);

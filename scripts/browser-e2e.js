@@ -287,16 +287,23 @@ const ok = (name, cond, extra = '') => {
   await page.click('[data-ag]'); // activate agent account
   await page.waitForTimeout(1500);
   const agentDash = await page.textContent('#pg');
-  ok('agent dashboard active with code', agentDash.includes('Agent dashboard') && agentDash.includes('LW-A-'), agentDash.slice(0, 60));
+  ok('agent dashboard active with code', agentDash.includes('Agent dashboard') && agentDash.includes('LW-A-') && agentDash.includes('Properties promoted'), agentDash.slice(0, 60));
   await page.click('[data-agadd]');
   await page.waitForTimeout(700);
   const pickerCount = await page.locator('#md [data-agpick]').count();
   ok('property picker lists live listings', pickerCount >= 1, `candidates=${pickerCount}`);
+  await page.fill('#ag_q', 'Penthouse');
+  await page.waitForTimeout(300);
+  const filtered = await page.locator('#md [data-agpick]').count();
+  ok('picker search filters catalogue', filtered == 1, `filtered=${filtered}`);
+  await page.fill('#ag_q', '');
+  await page.waitForTimeout(300);
   await page.screenshot({ path: `${SHOTS}/e2e-15-agent-picker.png` });
   await page.locator('#md [data-agpick]').first().click();
   await page.waitForTimeout(1500);
-  const link = await page.locator('[data-agcopy]').first().getAttribute('data-agcopy');
-  ok('referral link generated', !!link && /#\/stay\/\d+\?agent=LW-A-/.test(link), link || 'none');
+  const link = await page.locator('.agpc [data-agcopy]').first().getAttribute('data-agcopy');
+  ok('referral link generated with lid', !!link && /#\/stay\/\d+\?agent=LW-A-/.test(link) && link.includes('&lid='), link || 'none');
+  const promotedTitle = await page.locator('.agpc b').first().textContent();
   await page.screenshot({ path: `${SHOTS}/e2e-16-agent-dashboard.png` });
 
   // fresh visitor books through the referral link (demo guest)
@@ -313,7 +320,9 @@ const ok = (name, cond, extra = '') => {
   await p2.waitForTimeout(300);
   await p2.goto(link, { waitUntil: 'networkidle' });
   await p2.waitForTimeout(1200);
-  ok('referral chip shows on stay page', (await p2.textContent('#pg')).includes('Referred by agent'));
+  const guestStay = await p2.textContent('#pg');
+  ok('referral chip shows on stay page', guestStay.includes('Referred by agent'));
+  ok('guest lands on the promoted property', guestStay.includes(promotedTitle), promotedTitle || 'none');
   await p2.fill('#d_ci', dateStr(21));
   await p2.fill('#d_co', dateStr(24));
   await p2.waitForTimeout(500);
