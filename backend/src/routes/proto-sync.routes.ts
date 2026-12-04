@@ -769,7 +769,7 @@ syncRoutes.put('/api/sync/listings/:id/blocks', writeLimiter, async (req: Reques
 // returns every synced listing with its document + photo URLs).
 syncRoutes.get('/api/sync/all', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    await requireBearer(req);
+    const viewer = await requireBearer(req);
     const rows = await prisma.listing.findMany({
       where: { syncedFromProto: true },
       orderBy: { createdAt: 'asc' },
@@ -777,14 +777,23 @@ syncRoutes.get('/api/sync/all', async (req: Request, res: Response, next: NextFu
       select: { id: true, hostId: true, status: true, protoJson: true, photos: true },
     });
     res.json({
-      listings: rows.map((r) => ({
-        id: r.id,
-        hostId: r.hostId,
-        status: r.status,
-        vs: statusToVs(r.status),
-        proto: r.protoJson,
-        photos: Array.isArray(r.photos) ? (r.photos as { url?: string }[]).map((p) => p?.url).filter((u): u is string => !!u) : [],
-      })),
+      listings: rows.map((r) => {
+        let proto = r.protoJson as { x?: { host?: { name?: string | null } } } | null;
+        // Privacy: hide the host's display name from other users. The host's
+        // own restore keeps it; guests get identity details only after
+        // payment, through the booking chat thread.
+        if (proto && proto.x && proto.x.host && r.hostId !== viewer.id) {
+          proto = { ...proto, x: { ...proto.x, host: { ...proto.x.host, name: null } } };
+        }
+        return {
+          id: r.id,
+          hostId: r.hostId,
+          status: r.status,
+          vs: statusToVs(r.status),
+          proto,
+          photos: Array.isArray(r.photos) ? (r.photos as { url?: string }[]).map((p) => p?.url).filter((u): u is string => !!u) : [],
+        };
+      }),
     });
   } catch (err) {
     next(err);

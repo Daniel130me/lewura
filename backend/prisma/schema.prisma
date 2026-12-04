@@ -119,6 +119,8 @@ model User {
   reviews       Review[]
   protoBookings ProtoBooking[]
   protoWishlist ProtoWishlist?
+  hostThreads   ChatThread[]   @relation("HostThreads")
+  guestThreads  ChatThread[]   @relation("GuestThreads")
   hostBank      HostBank?
   providerApps  ProviderApp[]
   kycSubmissions KycSubmission[]
@@ -267,7 +269,6 @@ model Booking {
   // Stay booking target (mutually exclusive with providerId)
   listingId String?
   listing   Listing? @relation(fields: [listingId], references: [id], onDelete: SetNull)
-
   // Service booking target
   providerId String?
   provider   Provider? @relation(fields: [providerId], references: [id], onDelete: SetNull)
@@ -315,6 +316,7 @@ model Booking {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   agentEarning AgentEarning?
+  chatThread   ChatThread?
 
   @@index([guestId])
   @@index([listingId])
@@ -503,4 +505,36 @@ model DemandCapture {
   id        String   @id @default(cuid())
   data      Json
   createdAt DateTime @default(now())
+}
+
+// Platform-only chat between the guest and the host of a paid stay booking.
+// A thread exists ONLY for a PAID booking — host identity and contact details
+// (name, phone, email) are revealed through the thread, never publicly, and
+// all pre-payment questions stay outside the platform by product decision.
+model ChatThread {
+  id           String        @id @default(cuid())
+  bookingId    String        @unique
+  booking      Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  listingId    String?
+  hostId       String
+  host         User          @relation("HostThreads", fields: [hostId], references: [id], onDelete: Cascade)
+  guestId      String
+  guest        User          @relation("GuestThreads", fields: [guestId], references: [id], onDelete: Cascade)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  messages     ChatMessage[]
+
+  @@index([hostId])
+  @@index([guestId])
+}
+
+model ChatMessage {
+  id        String     @id @default(cuid())
+  threadId  String
+  thread    ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  senderId  String
+  body      String     @db.VarChar(2000)
+  createdAt DateTime   @default(now())
+
+  @@index([threadId, createdAt])
 }

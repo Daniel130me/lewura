@@ -8,6 +8,7 @@ import { attachUser } from './middleware/auth.js';
 import { errorHandler, notFound } from './middleware/error.js';
 import { authRoutes } from './routes/auth.routes.js';
 import { bookingsRoutes } from './routes/bookings.routes.js';
+import { chatRoutes } from './routes/chat.routes.js';
 import { healthRoutes } from './routes/health.routes.js';
 import { hostRoutes } from './routes/host.routes.js';
 import { listingsRoutes } from './routes/listings.routes.js';
@@ -64,6 +65,7 @@ export function createApp(): express.Express {
   app.use(listingsRoutes);
   app.use(providersRoutes);
   app.use(bookingsRoutes);
+  app.use(chatRoutes);
   app.use(hostRoutes);
   app.use(uploadsRoutes);
   app.use(wishlistRoutes);

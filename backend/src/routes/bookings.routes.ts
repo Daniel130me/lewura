@@ -428,11 +428,7 @@ const recordSchema = z.object({
   q: z.object({
     n: z.coerce.number().int().min(1).max(BOOKING_LIMITS.maxNights),
     st: z.coerce.number().int().min(0),
-    cl: z.coerce.number().int().min(0).default(0),
-    gf: z.coerce.number().int().min(0).default(0),
-    sf: z.coerce.number().int().min(0).default(0),
     dep: z.coerce.number().int().min(0).default(0),
-    nr: z.coerce.number().int().min(0),
     tot: z.coerce.number().int().min(0),
     items: z.array(z.object({ n: z.string(), p: z.coerce.number(), u: z.string() })).default([]),
   }).passthrough(),
@@ -487,7 +483,9 @@ bookingsRoutes.post('/api/bookings/record', async (req, res) => {
   }
 
   const settings = await getSettings();
-  const base = input.q.nr; // non-refundable total — excludes the refundable caution fee
+  // Commission base: the non-refundable amount (client quote now has no fee
+  // lines — total minus the refundable caution fee).
+  const base = input.q.tot - (input.q.dep ?? 0); // excludes the refundable caution fee
   const split = commissionSplit(base, settings);
   const agentCommissionKobo = agentProfileId ? split.agent : 0;
 

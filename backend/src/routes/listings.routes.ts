@@ -126,9 +126,10 @@ listingsRoutes.get('/api/listings', async (req, res) => {
       featured: l.featured,
       cover: await toCoverUrl(l.photos),
       host: {
-        name: [l.host.firstName, l.host.lastName].filter(Boolean).join(' ') || 'Host',
+        // Privacy: the host's identity is revealed only after payment
+        // (through the booking chat thread). Public payloads stay anonymous.
+        name: null,
         verified: l.host.ninVerifiedAt != null,
-        memberSince: l.host.createdAt.getUTCFullYear(),
       },
     })),
   );
@@ -213,9 +214,10 @@ listingsRoutes.get('/api/listings/:id', async (req, res) => {
       reviewCount: listing.reviewCount,
       featured: listing.featured,
       host: {
-        name: [listing.host.firstName, listing.host.lastName].filter(Boolean).join(' ') || 'Host',
+        // Privacy: the host's identity is revealed only after payment
+        // (through the booking chat thread). Public payloads stay anonymous.
+        name: null,
         verified: listing.host.ninVerifiedAt != null,
-        memberSince: listing.host.createdAt.getUTCFullYear(),
       },
     },
     photos: await toPhotoUrls(listing.photos),

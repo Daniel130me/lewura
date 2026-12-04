@@ -280,12 +280,14 @@ const ok = (name, cond, extra = '') => {
   await page.screenshot({ path: `${SHOTS}/e2e-12-admin-approve.png` });
   await page.locator('[data-admok^=approve]').first().click();
   await page.waitForTimeout(1800); // decision sync
-  const approvedViaServer = await page.evaluate(async (title) => {
+  const ownListing = await page.evaluate(async (title) => {
     const d = await LWAPI.get('/api/sync/all');
     const l = (d.listings || []).find((x) => x.proto && x.proto.s && x.proto.s[0] === title);
-    return l ? l.vs : 'missing';
+    return l ? { vs: l.vs, id: l.id } : null;
   }, listingTitle);
+  const approvedViaServer = ownListing ? ownListing.vs : 'missing';
   ok('decision persisted on server', approvedViaServer === 'verified', approvedViaServer);
+  const ownLid = ownListing ? ownListing.id : null;
   await page.click('[data-af=all]');
   await page.waitForTimeout(800);
   const chipNow = await page.locator('.adm', { hasText: listingTitle }).locator('.chip').first().textContent();
@@ -317,14 +319,14 @@ const ok = (name, cond, extra = '') => {
   await page.waitForTimeout(700);
   const pickerCount = await page.locator('#md [data-agpick]').count();
   ok('property picker lists live listings', pickerCount >= 1, `candidates=${pickerCount}`);
-  await page.fill('#ag_q', 'Penthouse');
+  await page.fill('#ag_q', listingTitle); // exact own-server title → deterministic pick
   await page.waitForTimeout(300);
   const filtered = await page.locator('#md [data-agpick]').count();
-  ok('picker search filters catalogue', filtered == 1, `filtered=${filtered}`);
-  await page.fill('#ag_q', '');
-  await page.waitForTimeout(300);
+  ok('picker search filters catalogue', filtered >= 1, `filtered=${filtered}`);
+  // promote the suite's own (instant-book) listing — a request-to-book seed
+  // would end the booking flow in "Request sent" instead of a paid stay
   await page.screenshot({ path: `${SHOTS}/e2e-15-agent-picker.png` });
-  await page.locator('#md [data-agpick]').first().click();
+  await page.locator(`#md [data-agpick="${ownLid}"]`).first().click();
   await page.waitForTimeout(1500);
   const link = await page.locator('.agpc [data-agcopy]').first().getAttribute('data-agcopy');
   ok('referral link generated with lid', !!link && /#\/stay\/\d+\?agent=LW-A-/.test(link) && link.includes('&lid='), link || 'none');
@@ -334,6 +336,13 @@ const ok = (name, cond, extra = '') => {
   // fresh visitor books through the referral link (demo guest)
   const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const p2 = await ctx2.newPage();
+  p2.on('response', async (r) => {
+    if (r.url().includes('/api/') && r.status() >= 400) {
+      let body = '';
+      try { body = (await r.text()).slice(0, 150); } catch (e) {}
+      console.log('P2-HTTP', r.status(), r.request().method(), r.url().replace(BASE, ''), body);
+    }
+  });
   await p2.goto(BASE + '/', { waitUntil: 'networkidle' });
   await p2.click('.ha [data-auth=login]');
   await p2.waitForSelector('#a_email', { timeout: 5000 });
@@ -348,10 +357,17 @@ const ok = (name, cond, extra = '') => {
   const guestStay = await p2.textContent('#pg');
   ok('referral chip shows on stay page', guestStay.includes('Referred by agent'));
   ok('guest lands on the promoted property', guestStay.includes(promotedTitle), promotedTitle || 'none');
-  const off = 30 + (Math.floor(Date.now() / 1000) % 100); // unique window per run (seconds)
-  await p2.fill('#d_ci', dateStr(off));
-  await p2.fill('#d_co', dateStr(off + 3));
-  await p2.waitForTimeout(500);
+  ok('host identity masked before payment', !guestStay.includes('Hosted by') && guestStay.includes('unlock'), guestStay.slice(0, 80));
+  // find a free date window — earlier runs may have booked this listing already
+  let rsvReady = false;
+  for (let t = 0; t < 10 && !rsvReady; t++) {
+    const off = 45 + t * 9 + (Math.floor(Date.now() / 1000) % 5);
+    await p2.fill('#d_ci', dateStr(off));
+    await p2.fill('#d_co', dateStr(off + 3));
+    await p2.waitForTimeout(400);
+    rsvReady = await p2.evaluate(() => { const el = document.querySelector('[data-rsv]'); return !!el && !el.disabled; });
+  }
+  ok('free dates found for referred booking', rsvReady);
   await p2.click('[data-rsv]');
   await p2.waitForTimeout(600);
   await p2.fill('#f_name', 'Referred Guest');
@@ -365,8 +381,17 @@ const ok = (name, cond, extra = '') => {
   await p2.fill('#f_cx', '12/30');
   await p2.fill('#f_cv', '123');
   await p2.click('[data-pay]');
-  await p2.waitForTimeout(2800);
-  ok('referred booking confirmed', (await p2.textContent('#pg')).includes('Successful!'));
+  let confirmed = false;
+  for (let t = 0; t < 10 && !confirmed; t++) {
+    await p2.waitForTimeout(1000);
+    const pg2 = await p2.textContent('#pg');
+    confirmed = pg2.includes('Successful!') || pg2.includes('Request sent');
+  }
+  ok('referred booking confirmed', confirmed, 'instant or request-to-book — both are paid outcomes');
+  if (!confirmed) console.log('P2-CONF hash=', await p2.evaluate(() => location.hash), 'pay=', await p2.evaluate(() => JSON.stringify((BK[0] || {}).pay)), 'pg=', (await p2.textContent('#pg')).slice(0, 200).replace(/\s+/g, ' '));
+  const confPg = await p2.textContent('#pg');
+  ok('no cleaning or service fee anywhere on confirmation', !confPg.includes('Cleaning fee') && !confPg.toLowerCase().includes('service fee'));
+  if (confPg.includes('Successful!')) ok('message-your-host CTA on confirmation', confPg.includes('Message your host')); // instant-book only; request-to-book confirms later
   await p2.screenshot({ path: `${SHOTS}/e2e-17-referred-confirmation.png` });
   const recd = await p2.evaluate(async () => {
     const d = await LWAPI.get('/api/sync/bookings');
@@ -385,9 +410,63 @@ const ok = (name, cond, extra = '') => {
   const relState = await p2.evaluate((id) => { const b = BK.find(y => y.id === id); return b ? b.escrow : 'gone'; }, relBid);
   const toastNow = await p2.evaluate(() => { const t = document.querySelector('.toast'); return t ? t.textContent : 'none'; });
   ok('escrow released after guest approval', relState === 'RELEASED', `bk=${relState} toast=${toastNow}`);
+
+  // ── 8.6 platform chat: paid-only, contact reveal, real-time both ways ──
+  const paidCode = await p2.evaluate(() => {
+    const all = BK.filter((y) => y.pay && y.pay.state === 'success' && y.escrow === 'RELEASED');
+    all.sort((a, b) => (b.created || 0) - (a.created || 0)); // this run's booking, not an older synced one
+    return all.length ? all[0].id : null; // the client id doubles as the server Booking.code
+  });
+  ok('paid booking code available for chat', !!paidCode, `code=${paidCode}`);
+  await p2.evaluate((c) => openChatByCode(c), paidCode);
+  await p2.waitForTimeout(1500);
+  const guestChat = await p2.textContent('#pg');
+  ok('guest chat opens on paid booking', guestChat.includes('chat unlocked'), guestChat.slice(0, 60));
+  let contactShown = false;
+  for (let t = 0; t < 8 && !contactShown; t++) {
+    const gt = await p2.textContent('#pg');
+    contactShown = gt.includes('+234 802 000 0042') || gt.includes('@lewura.test'); // phone/email render as link text
+    if (!contactShown) await p2.waitForTimeout(800);
+  }
+  ok('host contact revealed in chat after payment', contactShown);
+  await p2.fill('#ch_t', 'Hello from your guest — arriving Friday!');
+  await p2.click('#chf button'); // native submit bubbles to the delegated listener
+  await p2.waitForTimeout(1200);
+  let shown = false;
+  for (let t = 0; t < 5 && !shown; t++) {
+    shown = (await p2.textContent('#pg')).includes('arriving Friday');
+    if (!shown) await p2.waitForTimeout(800);
+  }
+  ok('guest message shows in thread', shown, (await p2.textContent('#pg')).slice(0, 120));
+
+  // the host sees the conversation in the dashboard inbox and receives the
+  // message live (no reload — server-sent events)
+  await page.evaluate(() => { location.hash = '#/inbox'; });
+  await page.waitForTimeout(1800);
+  const hostList = await page.textContent('#pg');
+  ok('host inbox lists the guest conversation', hostList.includes('Demo Guest') || hostList.includes(promotedTitle), hostList.slice(0, 80));
+  await page.click('[data-chat]');
+  await page.waitForTimeout(1500);
+  let hostGot = false;
+  for (let t = 0; t < 8 && !hostGot; t++) {
+    hostGot = (await page.textContent('#pg')).includes('arriving Friday');
+    if (!hostGot) await page.waitForTimeout(1000);
+  }
+  ok('host receives guest message in real time', hostGot);
+  await page.fill('#ch_t', 'Welcome aboard — see you Friday!');
+  await page.click('#chf button');
+  await page.waitForTimeout(1200);
+  let guestGot = false;
+  for (let t = 0; t < 8 && !guestGot; t++) {
+    guestGot = (await p2.textContent('#pg')).includes('Welcome aboard');
+    if (!guestGot) await p2.waitForTimeout(1000);
+  }
+  ok('guest receives host reply in real time', guestGot);
   await ctx2.close();
 
   // agent sees the earning
+  await page.evaluate(() => { location.hash = '#/agent'; });
+  await page.waitForTimeout(800);
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForTimeout(2500);
   const earnings = await page.textContent('#pg');

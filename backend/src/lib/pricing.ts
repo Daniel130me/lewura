@@ -8,24 +8,18 @@
  *                        NEW_LISTING 20% while the guest has < 3 PAID
  *                        bookings on this listing; WEEKLY 8% for ≥ 7 nights;
  *                        MONTHLY 15% for ≥ 28 nights
- *   cleaning fee       = ₦10,000 (non-refundable)
- *   guest service fee  = 5% × (subtotal after discount + cleaning fee)
- *   add-ons            = fixed catalogue (airport transfer, private chef)
- *   add-on service fee = 5% × add-ons subtotal
+ *   add-ons            = fixed catalogue (airport transfer, private chef),
+ *                        charged at their base price — no service fees
  *   caution fee        = refundable, stored per listing, held separately
- *   total              = non-refundable total + caution fee
+ *   total              = subtotal - discount + add-ons + caution fee
+ *
+ * No cleaning fee and no guest/add-on service fee: product decision — the
+ * guest pays the stay price plus any add-ons, nothing else.
  *
  * NOTE (flagged divergence): the prototype stored discount metadata on the
  * listing but never applied it inside its quote(). Here the advertised
  * discount is actually applied so the stay page and the checkout agree.
- * Everything else is a 1:1 port.
  */
-
-export const FEE = {
-  cleaning: 10_000, // ₦, non-refundable
-  guestServicePct: 0.05,
-  addOnServicePct: 0.05,
-} as const;
 
 export const DISCOUNT_RULES = {
   NEW_LISTING: { pct: 0.2, label: 'New Listing Offer', minNights: 1, maxPaidBookings: 3 },
@@ -71,13 +65,9 @@ export type Quote = {
   discountLabel: string | null;
   discountPct: number;
   discountAmount: number;
-  cleaningFee: number;
-  guestServiceFee: number;
   addOns: AddOn[];
   addOnsSubtotal: number;
-  addOnServiceFee: number;
   cautionFee: number;
-  nonRefundableTotal: number;
   total: number;
 };
 
@@ -147,15 +137,10 @@ export function quoteStay(
 
   const discountInfo = resolveDiscount(input.discount, nights, input.guestPaidBookingsOnListing);
   const discountAmount = Math.round(subtotal * discountInfo.pct);
-  const cleaningFee = FEE.cleaning;
-  const guestServiceFee = Math.round((subtotal - discountAmount + cleaningFee) * FEE.guestServicePct);
-
   const addOns = ADDONS.filter((a) => input.addOnIds.includes(a.id));
   const addOnsSubtotal = addOns.reduce((sum, a) => sum + a.price, 0);
-  const addOnServiceFee = Math.round(addOnsSubtotal * FEE.addOnServicePct);
 
-  const nonRefundableTotal =
-    subtotal - discountAmount + cleaningFee + guestServiceFee + addOnsSubtotal + addOnServiceFee;
+  const total = subtotal - discountAmount + addOnsSubtotal + input.cautionFee;
 
   return {
     nights,
@@ -165,13 +150,9 @@ export function quoteStay(
     discountLabel: discountInfo.label,
     discountPct: discountInfo.pct,
     discountAmount,
-    cleaningFee,
-    guestServiceFee,
     addOns,
     addOnsSubtotal,
-    addOnServiceFee,
     cautionFee: input.cautionFee,
-    nonRefundableTotal,
-    total: nonRefundableTotal + input.cautionFee,
+    total,
   };
 }

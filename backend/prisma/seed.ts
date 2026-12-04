@@ -207,6 +207,15 @@ async function main(): Promise<void> {
       country: 'Nigeria',
       phone: '+234 810 000 0000',
       dob: new Date('1998-09-01'),
+      // Demo guests arrive pre-verified (Tier 2) so the paid-booking demo
+      // works end to end; real guests must pass identity verification.
+      ninVerifiedAt: new Date(),
+      kycTier: 2,
+      kycStatus: 'VERIFIED',
+      kycDocType: 'NIN',
+      kycDocLast4: '890',
+      kycLegalName: 'Demo Guest',
+      kycVerifiedAt: new Date(),
     },
   });
 

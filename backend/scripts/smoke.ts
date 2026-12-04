@@ -188,8 +188,7 @@ async function main(): Promise<void> {
 
   const petsRejected = await api('POST', '/api/bookings', {
     listingId: stays.json.items[0].id, checkIn: day(BASE_OFFSET), checkOut: day(BASE_OFFSET + 1), adults: 2, pets: 1,
-  });
-  ok('booking: pets rejected on non-pet stay', petsRejected.status === 422 && petsRejected.json?.error === 'PETS_NOT_ALLOWED');
+  });  ok('booking: pets rejected on non-pet stay', petsRejected.status === 422 && petsRejected.json?.error === 'PETS_NOT_ALLOWED');
 
   // Shared dev DB: another run's PAID booking may cover our window — shift a
   // week and retry a few times instead of failing on leftovers.
@@ -206,10 +205,14 @@ async function main(): Promise<void> {
   ok('booking: pets accepted on pet-friendly stay', createBooking!.json?.booking?.pets === 1);
   const breakdown = createBooking!.json?.booking?.breakdown;
   // 3 nights × the listing's nightly rate + ₦25,000 airport transfer — all
-  // amounts are backend-computed; the test only knows the inputs.
-  const expectedSubtotal = 3 * petFriendly.pricePerNight;
+  // amounts are backend-computed; the test only knows the inputs. No fees:
+  // total = subtotal - discount + add-ons (+ refundable caution fee).
+  const pf = petFriendly as { pricePerNight: number; cautionFee?: number; discount?: string };
+  const expectedSubtotal = 3 * pf.pricePerNight;
+  const expectedDiscount = pf.discount === 'NEW_LISTING' ? Math.round(expectedSubtotal * 0.2) : 0;
   ok('booking: price engine (subtotal + transfer)', breakdown?.subtotal === expectedSubtotal && breakdown?.addOnsSubtotal === 25_000);
-  ok('booking: guest service fee 5%', breakdown?.guestServiceFee === Math.round((expectedSubtotal + 10_000) * 0.05));
+  ok('booking: no cleaning or service fees', breakdown?.cleaningFee === undefined && breakdown?.guestServiceFee === undefined && breakdown?.addOnServiceFee === undefined);
+  ok('booking: total is stay + add-ons', breakdown?.total === expectedSubtotal - expectedDiscount + 25_000 + (pf.cautionFee ?? 0), `total=${breakdown?.total}`);
   const code = createBooking!.json.code as string;
 
   const pay = await api('POST', `/api/bookings/${code}/pay`, { method: 'CARD' });
