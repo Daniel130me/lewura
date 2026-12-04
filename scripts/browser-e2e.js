@@ -160,6 +160,8 @@ const ok = (name, cond, extra = '') => {
   await page.waitForSelector('#wz_base', { timeout: 5000 });
   await page.fill('#wz_base', '85000');
   await page.fill('#wz_caution', '20000');
+  await page.click('.wzcard .tgl'); // weekend premium ON (pct input)
+  await page.fill('#wz_wk', '15');
   await page.click('[data-wz=next]');
   await page.waitForSelector('.disc', { timeout: 5000 });
   await page.click('.disc >> nth=0'); // 20% new-listing offer
@@ -177,6 +179,7 @@ const ok = (name, cond, extra = '') => {
   await listingPost;
   await page.waitForTimeout(2500); // R2 upload + URL swap
   ok('wizard lands on My listings', (await page.textContent('#pg')).includes('Listings'));
+  ok('weekend pct staged (15%)', await page.evaluate(() => { const i = WZ.pv; return i != null ? (lx(i) || {}).wkPct === 15 : true; }), '');
   const serverListing = await page.evaluate(async (title) => {
     const d = await LWAPI.get('/api/sync/all');
     return (d.listings || []).find((l) => l.proto && l.proto.s && l.proto.s[0] === title);

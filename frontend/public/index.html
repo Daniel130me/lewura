@@ -1030,6 +1030,8 @@ const gsum=()=>{const a=D.ac||{a:D.g,c:0,p:0},A=a.a!=null?a.a:D.g;return`${A} Ad
 /* ===== listing wizard ===== */
 var WZ={step:0,data:null,photos:[],pv:null};
 try{const w=JSON.parse(localStorage.getItem(WZK)||'null');if(w&&w.data){WZ=w;WZ.pv=null}}catch(e){}
+/* migrate wizard saves from the old absolute weekend amount to the pct shape */
+try{if(WZ.data&&WZ.data.wk&&!('pct' in WZ.data.wk)){const w=WZ.data.wk;w.pct=(w.on&&+w.amt>0&&+WZ.data.base>0)?String(Math.max(1,Math.round((+w.amt/+WZ.data.base-1)*100))):'';delete w.amt}}catch(e){}
 /* staged listing must still exist and be a draft (it is in-memory only) */
 if(WZ.pv!=null&&(!S[WZ.pv]||!LX[WZ.pv]||(LX[WZ.pv].vs!='draft')))WZ.pv=null;
 function wzSave(){try{localStorage.setItem(WZK,JSON.stringify(WZ))}catch(e){}}
@@ -1071,8 +1073,8 @@ return`<div class='wzcard'>${tgl('smoke','Allow smoking')}${tgl('pets','Allow pe
 if(st=='safety'){const s=d.safety;const tgl=(k,l)=>`<div class='wzrow'><span>${l}</span><button type='button' class='tgl ${s[k]?'on':''}' data-wzt='safety.${k}' aria-label='Toggle ${esc(l)}'></button></div>`;
 return`<div class='wzcard'>${tgl('cam','Exterior security camera present')}${tgl('weap','Weapons on property')}${tgl('noise','Noise decibel monitor present')}</div><p class='mut sm'>Guests see these disclosures on your listing before they book.</p>`}
 return''}
-function wzPct(){const base=+gv('wz_base')||0;const wk=$('#wz_wk');if(wk){const v=+wk.value||0;const p=$('#wz_wkp');if(p)p.textContent=base>0&&v?Math.round((v/base-1)*100)+'%':'10%'}}
-function wzSync(st){const d=WZ.data;if(st=='loc'){d.area=gv('wz_area');d.addr=($('#wz_addr').value||'').trim()}if(st=='title'){d.title=($('#wz_title').value||'').trim();d.desc=($('#wz_desc').value||'').trim()}if(st=='price'){d.base=gv('wz_base');d.caution=gv('wz_caution');if(d.wk.on)d.wk.amt=gv('wz_wk')}if(st=='rules'){d.rules.extra=($('#wz_extra').value||'').trim();if(d.rules.quiet){d.rules.qf=gv('wz_qf');d.rules.qt=gv('wz_qt')}}wzSave()}
+function wzPct(){const base=+gv('wz_base')||0;const wk=$('#wz_wk');if(wk){const v=+wk.value||0;const p=$('#wz_wkp');if(p)p.textContent=base>0&&v>0&&v<=100?'₦'+Math.round(base*(100+v)/100).toLocaleString()+' / night':'—'}}
+function wzSync(st){const d=WZ.data;if(st=='loc'){d.area=gv('wz_area');d.addr=($('#wz_addr').value||'').trim()}if(st=='title'){d.title=($('#wz_title').value||'').trim();d.desc=($('#wz_desc').value||'').trim()}if(st=='price'){d.base=gv('wz_base');d.caution=gv('wz_caution');if(d.wk.on)d.wk.pct=gv('wz_wk')}if(st=='rules'){d.rules.extra=($('#wz_extra').value||'').trim();if(d.rules.quiet){d.rules.qf=gv('wz_qf');d.rules.qt=gv('wz_qt')}}wzSave()}
 function wzValidate(st){const d=WZ.data,dot=(id,m)=>{const l=$('#'+id);if(l&&l.closest('.f')){l.closest('.f').classList.add('bad');const em=l.closest('.f').querySelector('em');if(em)em.textContent=' '+m}};
 if(st=='loc'){if(!d.area){dot('wz_area','Choose an area');return'Choose the area of your property.'}if(!d.addr||d.addr.length<5){dot('wz_addr','Enter the property address');return'Enter the address of your apartment.'}return''}
 if(st=='bill'){if(!d.billType)return'Choose the type of utility bill you are uploading.';if(!d.billImg)return'Upload a picture of the utility bill.';return''}
