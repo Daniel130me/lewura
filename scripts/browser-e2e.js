@@ -429,6 +429,38 @@ const ok = (name, cond, extra = '') => {
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForTimeout(1800);
 
+  // ── 8.75 identity isolation + fresh-browser referral paste ────────────
+  await page.evaluate(() => { location.hash = '#/agent'; });
+  await page.waitForTimeout(1200);
+  ok('commission explainer removed from dashboard', !(await page.textContent('#pg')).includes('Commission percentages are set platform-wide'));
+
+  const ctx3 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const p3 = await ctx3.newPage();
+  await p3.goto(link, { waitUntil: 'networkidle' }); // logged-out, empty storage — the paste-in-browser case
+  await p3.waitForTimeout(2000);
+  const pasted = await p3.textContent('#pg');
+  ok('pasted referral link opens the property (fresh, logged out)', pasted.includes(promotedTitle), promotedTitle || 'none');
+  ok('referral chip shows for fresh visitor', pasted.includes('Referred by agent'));
+  await p3.goto(BASE + '/#/stay/0?agent=LW-A-DEMO&lid=deadbeefdead', { waitUntil: 'networkidle' });
+  await p3.waitForTimeout(1600);
+  const deadHash = await p3.evaluate(() => location.hash);
+  ok('dead property link falls back to home', !deadHash.includes('#/stay/'), deadHash);
+  await ctx3.close();
+
+  // switching accounts must never leak the previous user's agent identity
+  await page.click('#mb');
+  await page.waitForTimeout(250);
+  await page.click('.mn [data-auth=logout]');
+  await page.waitForTimeout(1200);
+  const wiped = await page.evaluate(() => ({ own: localStorage.getItem('lw_own_agent'), me: AGMD.me }));
+  ok('own agent code cleared on logout', wiped.own === null && wiped.me === null, JSON.stringify(wiped));
+  await login('demo.guest@lewura.test', 'LewuraDemo123!');
+  await page.evaluate(() => { location.hash = '#/agent'; });
+  await page.waitForTimeout(1500);
+  const nonAgent = await page.textContent('#pg');
+  ok('non-agent sees marketing, not another user dashboard', nonAgent.includes('Activate agent account') && !nonAgent.includes('LW-A-'), nonAgent.slice(0, 50));
+  ok('wishlist storage is per user', await page.evaluate(() => wishKey().indexOf('lw_wish_') === 0));
+
   // admin console: commission settings + agents management
   await page.click('#mb');
   await page.waitForTimeout(250);
