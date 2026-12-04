@@ -310,7 +310,8 @@ const ok = (name, cond, extra = '') => {
   // ── 8.5 agent programme journey ─────────────────────────────────────
   await page.evaluate(() => { location.hash = '#/agent'; });
   await page.waitForTimeout(1200);
-  ok('agent page shows marketing when inactive', (await page.textContent('#pg')).includes('Promote stays you love'));
+  const agPg = await page.textContent('#pg');
+  ok('agent marketing page removed (no commission explainer)', !agPg.includes('Promote stays you love') && !agPg.includes('How the commission works') && agPg.includes('Agent dashboard'), agPg.slice(0, 60));
   await page.click('[data-ag]'); // activate agent account
   await page.waitForTimeout(1500);
   const agentDash = await page.textContent('#pg');
@@ -368,7 +369,14 @@ const ok = (name, cond, extra = '') => {
     rsvReady = await p2.evaluate(() => { const el = document.querySelector('[data-rsv]'); return !!el && !el.disabled; });
   }
   ok('free dates found for referred booking', rsvReady);
+  // price math: total = nights x rate + add-ons + deposit (no fees)
+  const q = await p2.evaluate(() => { const p = price(); return { n: p.n, rate: p.rate, st: p.st, sv: p.sv, dep: p.dep, tot: p.tot }; });
+  const expectedTot = q.st + q.sv + q.dep; // st includes any weekend premium
+  ok('checkout total math correct (no ₦0 / fees)', q.n > 0 && q.tot === expectedTot && q.tot >= q.rate * q.n, `nights=${q.n} subtotal=${q.st} dep=${q.dep} total=${q.tot} expected=${expectedTot}`);
   await p2.click('[data-rsv]');
+  await p2.waitForTimeout(900);
+  const mTot = (await p2.textContent('#pg')).match(/Total payable now₦([\d,]+)/);
+  ok('rendered total matches the quote', !!mTot && parseInt(mTot[1].replace(/,/g, ''), 10) === q.tot, mTot && mTot[0]);
   await p2.waitForTimeout(600);
   await p2.fill('#f_name', 'Referred Guest');
   await p2.fill('#f_phone', '+2348020000099');
@@ -390,6 +398,7 @@ const ok = (name, cond, extra = '') => {
   ok('referred booking confirmed', confirmed, 'instant or request-to-book — both are paid outcomes');
   if (!confirmed) console.log('P2-CONF hash=', await p2.evaluate(() => location.hash), 'pay=', await p2.evaluate(() => JSON.stringify((BK[0] || {}).pay)), 'pg=', (await p2.textContent('#pg')).slice(0, 200).replace(/\s+/g, ' '));
   const confPg = await p2.textContent('#pg');
+  ok('no provisional placeholder note on confirmation', !confPg.includes('Provisional: deposit and cancellation policies are configurable placeholders'));
   ok('no cleaning or service fee anywhere on confirmation', !confPg.includes('Cleaning fee') && !confPg.toLowerCase().includes('service fee'));
   if (confPg.includes('Successful!')) ok('message-your-host CTA on confirmation', confPg.includes('Message your host')); // instant-book only; request-to-book confirms later
   await p2.screenshot({ path: `${SHOTS}/e2e-17-referred-confirmation.png` });
