@@ -206,6 +206,13 @@ protoAuthRoutes.post('/api/auth/v1/signup', authLimiter, async (req: Request, re
     }
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
+      if (!existing.emailVerifiedAt) {
+        // Unverified account (email delivery is not wired yet): re-issue the
+        // code so the client can show it, and let the user set a password at
+        // verify time — their first attempt may have used one they do not recall.
+        const code = await issueCode(existing.id, 'SIGNUP');
+        return res.json({ code_sent: true, code, password_reset: true });
+      }
       return res.status(422).json({ error_code: 'user_already_exists', msg: 'User already exists' });
     }
     const { hashPassword } = await import('../lib/auth.js');
@@ -225,9 +232,14 @@ protoAuthRoutes.post('/api/auth/v1/verify', authLimiter, async (req: Request, re
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user) return res.status(400).json({ error_code: 'otp_invalid', msg: 'That code is invalid or has expired.' });
     await consumeCode(user.id, code, 'SIGNUP');
+    const pw = String(req.body?.password || '');
+    if (pw && pw.length < 8) {
+      return res.status(400).json({ error_code: 'weak_password', msg: 'Use at least 8 characters' });
+    }
+    const { hashPassword } = await import('../lib/auth.js');
     const updated = await prisma.user.update({
       where: { id: user.id },
-      data: { emailVerifiedAt: new Date() },
+      data: pw ? { emailVerifiedAt: new Date(), passwordHash: await hashPassword(pw) } : { emailVerifiedAt: new Date() },
     });
     setSessionCookie(res, user.id);
     return res.json(sessionResponse(updated));
