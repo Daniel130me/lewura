@@ -80,13 +80,6 @@
       bkT = setTimeout(function () {
         // annotate each booking with a stable listing reference so restores
         // remap b.stay onto the current local index even if merges shift them
-        A.send('/api/sync/bookings', 'PUT', {
-          bookings: BK.map(function (b) {
-            var c = Object.assign({}, b);
-            try { c._lsid = sidOf(b.stay); } catch (e) { /* keep index only */ }
-            return c;
-          }),
-        }).catch(function () {});
       }, 600);
     },
     pushWish: function (ids) {
@@ -184,20 +177,74 @@
           try { rv(); } catch (e) {}
         }
       }).catch(function () {});
-      A.get('/api/sync/bookings').then(function (d) {
-        var sv = (d && d.bookings) || [];
-        if (!sv.length) return;
-        var ids = {};
-        BK.forEach(function (b) { ids[b.id] = 1; });
+      // The live public catalog: real server listings on the home feed.
+      A.get('/api/listings?limit=50').then(function (d) {
+        var items = (d && d.items) || [];
+        if (!items.length) return;
+        var have = {};
+        for (var k in LX) { var x = LX[k]; if (x && x.sid) have[x.sid] = 1; }
+        var added = false;
+        items.forEach(function (l) {
+          if (!l || !l.id || have[l.id]) return;
+          S.push([l.title, l.city, l.beds || l.bedrooms || 1, l.bathrooms || 1, l.maxGuests || 2, l.pricePerNight || 0, l.rating || 0, l.reviewCount || 0, 200 + ((String(l.title || '').length * 7) % 120), '\\uD83D\\uDEE0']);
+          SP.push('');
+          var i = S.length - 1;
+          LX[i] = {
+            sid: l.id,
+            vs: 'verified',
+            owner: 'server',
+            desc: '',
+            addr: l.city || '',
+            geo: '',
+            amen: [],
+            rules: [],
+            pol: '',
+            checks: { auth: 1, walk: 1, loc: 1 },
+            host: { name: (((l.host && l.host.firstName) || '') + ' ' + ((l.host && l.host.lastName) || '')).trim() || 'Lewura host', verified: !!(l.host && l.host.ninVerifiedAt) },
+            blocks: [],
+          };
+          try { LWP[i] = (l.photos || []).filter(Boolean); } catch (e) {}
+          added = true;
+        });
+        if (added) {
+          try { lwpSave(); } catch (e) {}
+          try { stays(); } catch (e) {}
+          try { renderRows(); } catch (e) {}
+          try { rv(); } catch (e) {}
+        }
+      }).catch(function () {});
+      // Real bookings from the server (Flutterwave-paid). Mapped into the
+      // local shape; the server row is the source of truth — local entries
+      // with the same code are replaced, not duplicated.
+      A.get('/api/bookings/mine').then(function (d) {
+        var items = (d && d.items) || [];
+        if (!items.length) return;
+        var byId = {};
+        BK.forEach(function (b, k) { byId[b.id] = k; });
         var ch = false;
-        sv.forEach(function (b) {
-          if (b && b.id && !ids[b.id]) {
-            if (b._lsid != null) { try { b.stay = indexOfLsid(b._lsid, b.stay); } catch (e) {} }
-            BK.push(b); ch = true;
-          }
+        items.forEach(function (r) {
+          var st = r.status === 'PAID' || r.status === 'CONFIRMED' ? 'conf' : r.status === 'REQUESTED' ? 'host' : r.status === 'CANCELLED' ? 'canc' : r.status === 'DECLINED' ? 'decl' : 'unpaid';
+          var mapped = {
+            id: r.code,
+            created: r.createdAt ? new Date(r.createdAt).getTime() : 0,
+            stay: (typeof indexOfLsid === 'function' && r.listingId) ? indexOfLsid(r.listingId, 0) : 0,
+            ci: r.checkIn || '', co: r.checkOut || '',
+            g: r.adults || 1,
+            st: st,
+            req: st === 'host',
+            escrow: r.escrowState || null,
+            svcs: (r.addOns || []).map(function (x) { return { n: x.name, p: x.price, u: x.unit || 'trip', auto: !!x.instant, st: 'conf' }; }),
+            q: { n: r.nights || 1, tot: r.totalAmount || 0, st: 0, dep: 0, items: [] },
+            guest: { n: 'You', em: '', ph: '' },
+            pay: { state: r.status === 'PAID' ? 'success' : 'pending', tries: 1, ref: (r.payment && r.payment.reference) || '' },
+            server: r.code,
+          };
+          if (byId[mapped.id] != null) { BK[byId[mapped.id]] = mapped; ch = true; }
+          else { BK.unshift(mapped); ch = true; }
         });
         if (ch) {
           BK.sort(function (a, b) { return (b.created || 0) - (a.created || 0); });
+          try { saveBKLocal(); } catch (e) {}
           try { route(); } catch (e) {}
         }
       }).catch(function () {});
@@ -251,25 +298,6 @@
   // Index helpers for agent pages (real listing ids ↔ local listing indices).
   window.LWsidOf = sidOf;
   window.LWindexOf = indexOfLsid;
-  /** Report a completed prototype-flow booking: records a real Booking +
-      Payment and credits the agent commission split server-side. */
-  SYNC.reportBooking = function (b) {
-    if (!A.tok() || !b || !b.q) return;
-    try {
-      // prototype seed listings have no server row — nothing to record
-      if (String(sidOf(b.stay)).indexOf('seed:') === 0) return;
-      A.send('/api/bookings/record', 'POST', {
-        id: b.id,
-        listingSid: sidOf(b.stay),
-        checkIn: b.ci,
-        checkOut: b.co,
-        guests: b.g,
-        q: b.q,
-        agentCode: (b.agent || '').toUpperCase() || '',
-        payRef: (b.pay && b.pay.ref) || undefined,
-      }).catch(function () {});
-    } catch (e) { /* fail-open */ }
-  };
   /** Fire-and-forget click attribution when a listing opens via ?agent=CODE. */
   SYNC.trackAgent = function (i) {
     var code = '';

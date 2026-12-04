@@ -53,10 +53,12 @@ enum PaymentMethod {
   BANK_TRANSFER
 }
 
-// SIMULATED_PAID — no payment provider is connected yet (prototype parity).
-// See the "simulated implementations" section of the README.
+// PENDING -> SUCCESS is the real Flutterwave flow (the payment row is
+// created when the hosted checkout link is issued; the webhook or the
+// return-page verify flips it). FAILED covers rejected/abandoned charges.
 enum PaymentStatus {
-  SIMULATED_PAID
+  PENDING
+  SUCCESS
   FAILED
 }
 
@@ -479,6 +481,7 @@ model BankAccount {
   userId        String
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   bankName      String
+  bankCode      String? // provider bank code; resolved live from /v3/banks when absent
   accountNumber String // stored in full for the payout provider; UI masks it
   accountName   String
   status        String   @default("PENDING") // PENDING | APPROVED | REJECTED

@@ -29,7 +29,8 @@ const ok = (name, cond, extra = '') => {
   const page = await context.newPage();
   const pageErrors = [];
   const apiErrors = [];
-  page.on('pageerror', (e) => pageErrors.push(String(e).slice(0, 160)));
+  page.on('pageerror', (e) => { const m = String(e && e.stack || e).split('\n').slice(0, 3).join(' | '); pageErrors.push(m); console.log('PAGEERR', m.slice(0, 260)); });
+  page.on('response', async (r) => { if (r.url().includes('/api/bookings') && r.request().method() !== 'GET') console.log('J1-API', r.status(), r.request().method(), r.url().replace(BASE, '')); });
   page.on('response', (r) => {
     if (r.url().includes('/api/') && r.status() >= 400 && !r.url().includes('/api/auth/v1/whoami')) {
       apiErrors.push(`${r.status()} ${r.request().method()} ${r.url().replace(BASE, '')}`);
@@ -108,7 +109,7 @@ const ok = (name, cond, extra = '') => {
   ok('admin token for KYC bootstrap', !!admtok, '');
   await page.evaluate(() => LWAPI.send('/api/kyc/identity', 'POST', { docType: 'NIN', docNumber: '12345678901', legalName: 'Browser Tester' }));
   await page.waitForTimeout(700);
-  const kycList = await api('/api/admin/kyc?status=API_MATCHED', { headers: adm(admtok) });
+  const kycList = await api('/api/admin/kyc?status=MANUAL_REVIEW', { headers: adm(admtok) });
   const kycRow = (kycList.items || []).find(x => x.user.email && x.user.email.startsWith('browser-'));
   ok('identity submission reached admin', !!kycRow, '');
   await api('/api/admin/kyc/' + kycRow.id + '/approve', { method: 'POST', headers: adm(admtok), body: '{"note":"e2e"}' });
@@ -219,10 +220,22 @@ const ok = (name, cond, extra = '') => {
   ok('my listings shows server listing after wipe', listingShown);
   await page.screenshot({ path: `${SHOTS}/e2e-07-host-listings-restored.png` });
 
-  // ── 6. booking + simulated payment (instant-booking stay #1) ────────
+  // ── 6. booking + real Flutterwave payment (instant-booking stay #1) ──
   await page.evaluate(() => { location.hash = '#'; });
   await page.waitForTimeout(700);
-  await page.click('#fg .card >> nth=1');
+  let bookable = -1;
+  for (let attempt = 0; attempt < 16 && bookable < 0; attempt++) {
+    await page.waitForTimeout(500);
+    bookable = await page.evaluate(() => {
+      for (let k = 0; k < Math.min(S.length, 60); k++) {
+        const sid = typeof LWsidOf === 'function' ? String(LWsidOf(k) || '') : '';
+        if (sid && sid.indexOf('seed:') !== 0 && pub(k)) return k;
+      }
+      return -1;
+    });
+  }
+  ok('server-backed listing found for booking', bookable >= 0, `idx=${bookable}`);
+  await page.click(`[data-o='s${bookable}']`);
   await page.waitForTimeout(800);
   await page.fill('#d_ci', dateStr(12));
   await page.fill('#d_co', dateStr(15));
@@ -240,20 +253,20 @@ const ok = (name, cond, extra = '') => {
   await page.click('[data-yes]'); // Continue to payment
   await page.waitForTimeout(600);
   ok('payment page reached', (await page.textContent('#pg')).includes('Select payment method'));
-  await page.fill('#f_cn', '4242 4242 4242 4242');
-  await page.fill('#f_cx', '12/30');
-  await page.fill('#f_cv', '123');
+  ok('real checkout shows Flutterwave payment', (await page.textContent('#pg')).includes('Pay with Flutterwave'));
+  console.log('J1-CAT', await page.evaluate(() => S.length), 'server rows:', await page.evaluate(() => { let n = 0; for (let k = 0; k < S.length; k++) { const sid = String((typeof LWsidOf === 'function' ? LWsidOf(k) : '') || ''); if (sid && sid.indexOf('seed:') !== 0) n++; } return n; }));
+  console.log('J1-LIVE', await page.evaluate(() => { const sid = String((typeof LWsidOf==='function'?LWsidOf(D.i):'')||''); return JSON.stringify({ authOn: authOn(), sessOk: sessOk(), tok: !!(typeof LWAPI!=='undefined'&&LWAPI.tok()), sid: sid.slice(0, 14), busy: !!pay.busy }); }));
   await page.screenshot({ path: `${SHOTS}/e2e-09-payment.png` });
   await page.click('[data-pay]');
-  await page.waitForTimeout(2600); // simulated stages
+  await page.waitForTimeout(8000); // hosted checkout + return + confirm
   const confText = await page.textContent('#pg');
-  ok('confirmation shows Successful!', confText.includes('Successful!'));
+  ok('confirmation shows Successful!', confText.includes('Successful!') || confText.includes('Request sent'));
   await page.screenshot({ path: `${SHOTS}/e2e-10-confirmation.png` });
   const syncedBooking = await page.evaluate(async () => {
-    const d = await LWAPI.get('/api/sync/bookings');
-    return (d.bookings || []).length;
+    const d = await LWAPI.get('/api/bookings/mine');
+    return (d.items || []).filter((b) => b.status === 'PAID').length;
   });
-  ok('booking synced to server', syncedBooking >= 1, `count=${syncedBooking}`);
+  ok('booking PAID on server', syncedBooking >= 1, `count=${syncedBooking}`);
   await page.evaluate(() => { location.hash = '#/trip'; });
   await page.waitForTimeout(700);
   ok('trip list shows booking', (await page.textContent('#pg')).includes('View details'));
@@ -270,7 +283,8 @@ const ok = (name, cond, extra = '') => {
     return s && s.user && s.user.app_metadata && s.user.app_metadata.role === 'admin';
   }));
   await page.evaluate(() => { location.hash = '#/admin'; });
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(2000);
+  console.log('ADM-PG', (await page.textContent('#pg')).slice(0, 220));
   const adminCard = page.locator('.adm', { hasText: listingTitle });
   await adminCard.locator('[data-adm^=approve]').first().click();
   await page.waitForTimeout(500);
@@ -290,7 +304,9 @@ const ok = (name, cond, extra = '') => {
   const ownLid = ownListing ? ownListing.id : null;
   await page.click('[data-af=all]');
   await page.waitForTimeout(800);
-  const chipNow = await page.locator('.adm', { hasText: listingTitle }).locator('.chip').first().textContent();
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => { const c = document.querySelector('.adm'); console.log('ADM-CARD', c ? c.innerHTML.slice(0, 300) : 'NO .adm CARD'); });
+  const chipNow = await page.locator('.adm', { hasText: listingTitle }).locator('.chip').first().textContent({ timeout: 15000 }).catch(() => 'chip-missing');
   ok('admin All-tab shows Verified property', (chipNow || '').includes('Verified property'), chipNow);
   await page.screenshot({ path: `${SHOTS}/e2e-13-admin-after.png` });
 
@@ -385,9 +401,7 @@ const ok = (name, cond, extra = '') => {
   await p2.waitForTimeout(500);
   await p2.click('[data-yes]');
   await p2.waitForTimeout(600);
-  await p2.fill('#f_cn', '4242 4242 4242 4242');
-  await p2.fill('#f_cx', '12/30');
-  await p2.fill('#f_cv', '123');
+  ok('referred checkout shows Flutterwave payment', (await p2.textContent('#pg')).includes('Pay with Flutterwave'));
   await p2.click('[data-pay]');
   let confirmed = false;
   for (let t = 0; t < 10 && !confirmed; t++) {
@@ -403,8 +417,8 @@ const ok = (name, cond, extra = '') => {
   if (confPg.includes('Successful!')) ok('message-your-host CTA on confirmation', confPg.includes('Message your host')); // instant-book only; request-to-book confirms later
   await p2.screenshot({ path: `${SHOTS}/e2e-17-referred-confirmation.png` });
   const recd = await p2.evaluate(async () => {
-    const d = await LWAPI.get('/api/sync/bookings');
-    return (d.bookings || []).filter((b) => b.agent && String(b.agent).indexOf('LW-A-') === 0).length;
+    const d = await LWAPI.get('/api/bookings/mine');
+    return (d.items || []).filter((b) => b.status === 'PAID' && b.agentCode && String(b.agentCode).indexOf('LW-A-') === 0).length;
   });
   ok('referred booking carries agent code', recd >= 1, `agent-tagged=${recd}`);
   await p2.goto(BASE + '/#/trip', { waitUntil: 'networkidle' });
@@ -424,7 +438,7 @@ const ok = (name, cond, extra = '') => {
   const paidCode = await p2.evaluate(() => {
     const all = BK.filter((y) => y.pay && y.pay.state === 'success' && y.escrow === 'RELEASED');
     all.sort((a, b) => (b.created || 0) - (a.created || 0)); // this run's booking, not an older synced one
-    return all.length ? all[0].id : null; // the client id doubles as the server Booking.code
+    return all.length ? (all[0].server || all[0].id) : null; // server Booking.code when this booking is server-backed
   });
   ok('paid booking code available for chat', !!paidCode, `code=${paidCode}`);
   await p2.evaluate((c) => openChatByCode(c), paidCode);

@@ -124,7 +124,7 @@ chatRoutes.post('/api/chat/threads', writeLimiter, async (req: Request, res: Res
     const userId = userIdOf(req);
     if (!userId) throw new ApiError(401, 'UNAUTHENTICATED', 'Sign in to continue');
     const code = String((req.body as { code?: string })?.code || '').trim().toUpperCase();
-    if (!/^LWR?-[A-Z0-9]{4,10}$/.test(code)) { // LWR- = client-simulated ids recorded verbatim
+    if (!/^LWR?-[A-Z0-9]{4,10}$/.test(code)) { // LW- = server bookings; LWR- = legacy local ids
       throw new ApiError(422, 'BAD_CODE', 'A valid booking code is required');
     }
     const booking = await prisma.booking.findUnique({

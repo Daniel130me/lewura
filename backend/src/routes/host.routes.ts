@@ -53,10 +53,21 @@ hostRoutes.get('/api/host/overview', async (req, res) => {
     listings[row.status.toLowerCase() as keyof typeof listings] = row._count;
   }
 
+  // Real escrow ledger: payments held (release pending) vs paid out.
+  const escrowRows = await prisma.booking.groupBy({
+    by: ['escrowState'],
+    where: { listing: { hostId }, status: 'PAID', escrowState: { in: ['HELD', 'RELEASED'] } },
+    _sum: { totalAmount: true, hostPayoutKobo: true },
+  });
+  const heldAmount = escrowRows.find((r) => r.escrowState === 'HELD')?._sum.totalAmount ?? 0;
+  const paidOutAmount = escrowRows.find((r) => r.escrowState === 'RELEASED')?._sum.hostPayoutKobo ?? 0;
+
   res.json({
     listings,
     paidBookings: paidAgg._count,
     earningsTotal: paidAgg._sum.totalAmount ?? 0,
+    heldAmount,
+    paidOutAmount,
     upcomingCheckIns: upcoming,
   });
 });
@@ -245,29 +256,24 @@ hostRoutes.post('/api/host/listings/:id/submit', async (req, res) => {
     throw new ApiError(422, 'VERIFICATION_INCOMPLETE', 'A few things are missing before you can submit', missing);
   }
 
-  // SIMULATED review — auto-approved (see header note). Identity check is
-  // real when the host completed NIN verification; the walkthrough and
-  // location checks are simulated from the evidence present.
+  // Submission for review: the listing stays PENDING until an admin makes
+  // the decision in the review console — there is no automatic approval.
   const history = [
     ...(Array.isArray(listing.verificationHistory) ? (listing.verificationHistory as HistoryEntry[]) : []),
     historyEntry('host', 'submitted for review', listing.status, 'PENDING'),
-    historyEntry('system (simulated review)', 'auto-approved', 'PENDING', 'ACTIVE'),
   ];
 
   const updated = await prisma.listing.update({
     where: { id: listing.id },
     data: {
-      status: 'ACTIVE',
+      status: 'PENDING',
       idVerified: listing.host.ninVerifiedAt != null,
-      walkthroughVerified: true,
-      locationVerified: true,
-      verifiedAt: new Date(),
       verificationHistory: history,
     },
     select: { id: true, status: true },
   });
 
-  res.json({ ok: true, listing: updated });
+  res.json({ ok: true, listing: updated, status: 'PENDING' });
 });
 
 // ── Bookings on my listings (host side) ───────────────────────────────────

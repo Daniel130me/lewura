@@ -24,6 +24,13 @@ export const createStayBookingSchema = z
       .array(z.enum(ADDONS.map((a) => a.id) as [string, ...string[]]))
       .max(ADDONS.length)
       .default([]),
+    // Referral attribution (?agent=CODE). Stored on the booking when it is
+    // created; the commission snapshot is applied only at payment confirm.
+    agentCode: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9-]{4,16}$/)
+      .optional(),
   })
   .strict();
 

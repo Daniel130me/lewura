@@ -55,7 +55,7 @@ const server = http.createServer((req, res) => {
 
   // Static files.
   let pathname = decodeURIComponent(url.pathname);
-  if (pathname === '/') pathname = '/index.html';
+  if (pathname === '/' || pathname === '/payment-return') pathname = '/index.html';
   const file = path.normalize(path.join(ROOT, pathname));
   if (!file.startsWith(ROOT)) {
     res.writeHead(403);

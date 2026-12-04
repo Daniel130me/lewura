@@ -15,6 +15,7 @@ import { listingsRoutes } from './routes/listings.routes.js';
 import { providersRoutes } from './routes/providers.routes.js';
 import { uploadsRoutes } from './routes/uploads.routes.js';
 import { wishlistRoutes } from './routes/wishlist.routes.js';
+import { webhookRoutes } from './routes/webhooks.routes.js';
 import { agentsRoutes } from './routes/agents.routes.js';
 import { adminRoutes } from './routes/admin.routes.js';
 import { kycRoutes } from './routes/kyc.routes.js';
@@ -52,6 +53,7 @@ export function createApp(): express.Express {
   // Prototype client routers must mount BEFORE the legacy routers below:
   // those apply router-level requireAuth (cookie session) which would
   // otherwise swallow these Bearer-authenticated paths.
+  app.use(webhookRoutes);
   app.use(protoAuthRoutes);
   app.use(onboardRoutes);
   app.use(syncRoutes);

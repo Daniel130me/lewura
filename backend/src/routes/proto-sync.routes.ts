@@ -101,7 +101,7 @@ function sessionResponse(u: { id: string } & Parameters<typeof supabaseUser>[0])
   return { ...issueTokens(u.id), user: supabaseUser(u) };
 }
 
-/** Issue a 4-digit code (simulated delivery — returned in the response). */
+/** Issue a 4-digit code. Delivery: shown in the signup banner until an email provider is configured. */
 async function issueCode(userId: string, purpose: string): Promise<string> {
   await prisma.emailVerification.updateMany({
     where: { userId, consumedAt: null },
@@ -533,45 +533,6 @@ function listingColumns(s: unknown[], x: ProtoX) {
 }
 
 // Replace-all per account: the client sends its full BK array.
-syncRoutes.get('/api/sync/bookings', writeLimiter, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const user = await requireBearer(req);
-    const rows = await prisma.protoBooking.findMany({
-      where: { userId: user.id },
-      orderBy: { createdAt: 'asc' },
-    });
-    res.json({ bookings: rows.map((r) => r.data) });
-  } catch (err) {
-    next(err);
-  }
-});
-
-syncRoutes.put('/api/sync/bookings', writeLimiter, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const user = await requireBearer(req);
-    const bookings = Array.isArray(req.body?.bookings) ? req.body.bookings : [];
-    if (bookings.length > 200) throw new ApiError(400, 'too_many', 'Too many bookings in payload');
-    const serialized = bookings.map((b: unknown) => JSON.stringify(b));
-    if (serialized.some((raw: string) => raw.length > 64 * 1024)) {
-      throw new ApiError(400, 'too_large', 'Booking payload too large');
-    }
-    await prisma.$transaction([
-      prisma.protoBooking.deleteMany({ where: { userId: user.id } }),
-      prisma.protoBooking.createMany({
-        data: bookings.map((b: { id?: string }, idx: number) => ({
-          id: String(b?.id ?? `LWR-SYNC-${idx}-${Date.now()}`),
-          userId: user.id,
-          data: b,
-        })),
-        skipDuplicates: true,
-      }),
-    ]);
-    res.json({ saved: bookings.length });
-  } catch (err) {
-    next(err);
-  }
-});
-
 syncRoutes.get('/api/sync/wishlist', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = await requireBearer(req);

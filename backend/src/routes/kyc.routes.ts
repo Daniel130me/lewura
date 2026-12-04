@@ -3,6 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../middleware/error.js';
+import { Prisma } from '@prisma/client';
 import { requireAuth } from '../middleware/auth.js';
 import { requireAdmin } from '../lib/session.js';
 import {
@@ -51,6 +52,7 @@ const identitySchema = z.object({
 
 const bankSchema = z.object({
   bankName: z.string().trim().min(2).max(60),
+  bankCode: z.string().trim().min(2).max(10).optional(),
   accountNumber: z.string().trim().regex(/^[0-9]{10}$/, 'Nigerian bank accounts are 10 digits'),
   accountName: z.string().trim().min(3).max(80),
 });
@@ -138,20 +140,31 @@ kycRoutes.post('/api/kyc/identity', kycLimiter, requireAuth, async (req, res, ne
       orderBy: { createdAt: 'desc' },
     });
 
-    const check = await verifyIdentity({
-      docType,
-      docNumber: input.docNumber.toUpperCase(),
-      legalName: input.legalName,
-      dob: input.dob || null,
-    });
-    const status = check.match ? 'API_MATCHED' : check.manualFallback ? 'MANUAL_REVIEW' : 'API_MISMATCH';
+    // No simulated identity matching: with an identity provider configured
+    // (KYC_API_URL) the record is checked live; without one every submission
+    // goes to a human admin (MANUAL_REVIEW) — nothing auto-approves.
+    let status: 'API_MATCHED' | 'MANUAL_REVIEW';
+    let apiResult: Prisma.InputJsonValue;
+    if (process.env.KYC_API_URL) {
+      const check = await verifyIdentity({
+        docType,
+        docNumber: input.docNumber.toUpperCase(),
+        legalName: input.legalName,
+        dob: input.dob || null,
+      });
+      status = check.match ? 'API_MATCHED' : 'MANUAL_REVIEW';
+      apiResult = check as unknown as Prisma.InputJsonValue;
+    } else {
+      status = 'MANUAL_REVIEW';
+      apiResult = { provider: 'manual-review', note: 'No identity provider configured — reviewed by an admin' } as Prisma.InputJsonValue;
+    }
 
     const submission = pendingSame
       ? await prisma.kycSubmission.update({
           where: { id: pendingSame.id },
           data: {
             docType, legalName: input.legalName, dob: input.dob || null,
-            status, apiResult: check,
+            status, apiResult,
           },
         })
       : await prisma.kycSubmission.create({
@@ -163,20 +176,18 @@ kycRoutes.post('/api/kyc/identity', kycLimiter, requireAuth, async (req, res, ne
             legalName: input.legalName,
             dob: input.dob || null,
             status,
-            apiResult: check,
+            apiResult,
           },
         });
     await prisma.user.update({ where: { id: req.user!.id }, data: { kycStatus: 'PENDING' } });
     res.status(201).json({
       ok: true,
       status,
-      provider: check.provider,
+      provider: status === 'API_MATCHED' ? 'external' : 'manual-review',
       message:
         status === 'API_MATCHED'
-          ? 'The identity API matched your record. An admin will approve it shortly.'
-          : status === 'MANUAL_REVIEW'
-            ? 'The identity API could not verify this automatically. Our team will review it — you may be asked to upload a copy of the document.'
-            : 'The identity API reported a mismatch. Please check the number and name, or contact support.',
+          ? 'The identity provider matched your record. An admin will approve it shortly.'
+          : 'Our team reviews every submission. An admin will check your document and approve it — you may be asked to upload a copy.',
       submissionId: submission.id,
     });
   } catch (err) {
@@ -185,8 +196,8 @@ kycRoutes.post('/api/kyc/identity', kycLimiter, requireAuth, async (req, res, ne
 });
 
 // Attach (or replace) the document copy on a submission — used for the
-// manual path after an admin requests it. Prototype: we store the file name
-// only (real storage goes through the R2 presign flow).
+// manual review path after an admin requests it. Bulk storage goes through
+// the R2 presign flow; this records the stored file reference.
 kycRoutes.post('/api/kyc/identity/:id/document', kycLimiter, requireAuth, async (req, res, next) => {
   try {
     const id = z.string().cuid().parse(req.params.id);
@@ -225,7 +236,13 @@ kycRoutes.post('/api/kyc/bank', kycLimiter, requireAuth, async (req, res, next) 
       return;
     }
     const row = await prisma.bankAccount.create({
-      data: { userId: req.user!.id, bankName: input.bankName, accountNumber: input.accountNumber, accountName: input.accountName },
+      data: {
+        userId: req.user!.id,
+        bankName: input.bankName,
+        bankCode: input.bankCode || null,
+        accountNumber: input.accountNumber,
+        accountName: input.accountName,
+      },
     });
     res.status(201).json({
       ok: true,
