@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, Bath, BedDouble, CalendarDays, CheckCircle2, Heart, MapPin, ShieldCheck, Star, Users } from "lucide-react";
+import { ArrowLeft, Bath, BedDouble, CheckCircle2, Heart, MapPin, ShieldCheck, Star, Users } from "lucide-react";
 import { apiFetch, jsonBody } from "@/lib/api/client";
 import type { ListingDetailResponse } from "@/lib/api/types";
 import { FALLBACK_LISTING_IMAGE } from "@/lib/constants";

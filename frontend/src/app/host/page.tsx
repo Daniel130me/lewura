@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BedDouble, CalendarCheck, CircleDollarSign, Plus, ShieldCheck } from "lucide-react";
+import { BedDouble, Plus } from "lucide-react";
 import { apiFetch } from "@/lib/api/client";
 import type { HostListing, HostOverview } from "@/lib/api/types";
 import { formatNaira } from "@/lib/format";

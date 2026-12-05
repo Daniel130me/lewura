@@ -308,7 +308,7 @@ h1, h2, h3, h4 { letter-spacing: -0.035em; }
 .listing-card__save.is-saved { color: #d83d67; }
 .listing-card__badge { position: absolute; bottom: 12px; left: 12px; }
 .listing-card__body { padding: 15px; }
-.listing-card__top { display: flex; justify-content: space-between; gap: 10px; align-items: start; }
+.listing-card__top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
 .listing-card h3 { margin: 0; font-size: 15px; line-height: 1.35; }
 .listing-card__rating { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 11px; font-weight: 800; }
 .listing-card__location { display: flex; align-items: center; gap: 5px; margin: 7px 0 13px; color: var(--muted); font-size: 11px; }

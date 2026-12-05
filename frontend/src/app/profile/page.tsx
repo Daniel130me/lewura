@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { ArrowRight, BadgeCheck, BriefcaseBusiness, Heart, Luggage, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowRight, BadgeCheck, BriefcaseBusiness, Heart, Luggage, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { getInitials } from "@/lib/format";
 
