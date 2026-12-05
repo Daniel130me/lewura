@@ -4,3 +4,5 @@ scripts/pg/data/
 backend/.storage/
 /tmp/
 backend/.storage/
+/.env
+/backend/.env.dev
