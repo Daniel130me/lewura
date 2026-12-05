@@ -8,11 +8,15 @@
 'use strict';
 
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, 'public');
-const API = process.env.API_ORIGIN || 'http://127.0.0.1:4000';
+const API_ORIGIN = process.env.API_ORIGIN || 'http://127.0.0.1:4000';
+const API_URL = new URL(API_ORIGIN);
+const API_TRANSPORT = API_URL.protocol === 'https:' ? https : http;
+if (!['http:', 'https:'].includes(API_URL.protocol)) throw new Error('API_ORIGIN must use http or https');
 const PORT = Number(process.env.PORT || 3000);
 
 const MIME = {
@@ -35,9 +39,9 @@ const server = http.createServer((req, res) => {
 
   // API proxy — stream both ways, preserve headers/status.
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
-    const proxied = http.request(
-      API + req.url,
-      { method: req.method, headers: { ...req.headers, host: new URL(API).host } },
+    const proxied = API_TRANSPORT.request(
+      new URL(req.url, API_URL),
+      { method: req.method, headers: { ...req.headers, host: API_URL.host } },
       (up) => {
         res.writeHead(up.statusCode || 502, up.headers);
         up.pipe(res);
@@ -75,5 +79,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`lewura site listening on http://localhost:${PORT} (API → ${API})`);
+  console.log(`lewura site listening on http://localhost:${PORT} (API → ${API_URL.origin})`);
 });
