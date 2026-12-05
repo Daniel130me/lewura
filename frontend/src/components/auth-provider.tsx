@@ -43,7 +43,7 @@ function normalizeUser(user: ApiUser): SignedInUser {
     email: user.email,
     firstName: firstName || nameParts[0] || "",
     lastName: lastName || nameParts.slice(1).join(" "),
-    role: user.role || String(user.app_metadata?.role || metadata.role || "user"),
+    role: String(user.app_metadata?.role || metadata.role || user.role || "user"),
   };
 }
 

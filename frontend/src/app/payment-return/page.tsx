@@ -2,12 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { CheckCircle2, Clock3 } from "lucide-react";
 import { apiFetch, jsonBody } from "@/lib/api/client";
 
 export default function PaymentReturnPage() {
-  const router = useRouter();
   const [message, setMessage] = useState("Checking your payment status...");
   const [isPending, setIsPending] = useState(true);
 
@@ -39,7 +37,7 @@ export default function PaymentReturnPage() {
 
     void confirmPayment();
     return () => { active = false; };
-  }, [router]);
+  }, []);
 
   return (
     <div className="form-page">

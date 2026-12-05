@@ -82,7 +82,7 @@ export default function ServicesPage() {
                 <article className="service-result" key={provider.id}>
                   <div>
                     <span className="badge">{provider.categoryEmoji} {provider.categoryName}</span>
-                    <h3 style={{ marginTop: 10 }}>{provider.name}</h3>
+                    <h3 className="row" style={{ marginTop: 10 }}><Icon size={20} /> {provider.name}</h3>
                     <p><MapPin size={13} /> {provider.areas.join(", ") || "Lagos"}</p>
                     <p><Clock3 size={13} /> {provider.opens} – {provider.closes}</p>
                     <strong>{provider.price === null ? "Quote on request" : "₦" + provider.price.toLocaleString("en-NG") + " / " + provider.unit}</strong>

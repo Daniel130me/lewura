@@ -24,12 +24,20 @@ export default function HomePage() {
   const [checkOut, setCheckOut] = useState("");
   const [guests, setGuests] = useState("2");
 
-  async function loadListings(query = "") {
+  async function loadListings(query = "", filters?: URLSearchParams) {
     setIsLoading(true);
     setLoadError("");
     try {
       const params = new URLSearchParams({ type: "STAY", limit: "12", sort: "featured" });
-      if (query) params.set("q", query);
+      const cityFilter = filters?.get("city") || "";
+      if (cityFilter && CITIES.includes(cityFilter as (typeof CITIES)[number])) {
+        params.set("city", cityFilter);
+      } else if (query) {
+        params.set("q", query);
+      }
+      if (filters?.get("checkIn")) params.set("checkIn", filters.get("checkIn") || "");
+      if (filters?.get("checkOut")) params.set("checkOut", filters.get("checkOut") || "");
+      if (filters?.get("guests")) params.set("guests", filters.get("guests") || "");
       const result = await apiFetch<{ items: ListingSummary[] }>("/api/listings?" + params.toString());
       setListings(result.items || []);
     } catch (error) {
@@ -41,9 +49,12 @@ export default function HomePage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const search = params.get("q") || params.get("city") || "";
-    setLocation(params.get("city") || "");
-    void loadListings(search);
+    const search = params.get("city") || params.get("q") || "";
+    setLocation(search);
+    setCheckIn(params.get("checkIn") || "");
+    setCheckOut(params.get("checkOut") || "");
+    setGuests(params.get("guests") || "2");
+    void loadListings(search, params);
   }, []);
 
   function handleSearch(event: FormEvent<HTMLFormElement>) {
@@ -54,7 +65,7 @@ export default function HomePage() {
     if (checkOut) params.set("checkOut", checkOut);
     if (guests) params.set("guests", guests);
     router.push(params.size ? "/?" + params.toString() : "/");
-    void loadListings(location.trim());
+    void loadListings(location.trim(), params);
   }
 
   return (

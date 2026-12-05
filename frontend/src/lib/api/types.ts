@@ -103,6 +103,7 @@ export interface Booking {
   payment?: { reference: string; method: string; status: string } | null;
   paymentReference?: string | null;
   escrowState?: string | null;
+  guest?: { firstName?: string | null; lastName?: string | null; email?: string };
 }
 
 export interface HostOverview {
