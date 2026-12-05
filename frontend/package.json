@@ -1,9 +1,30 @@
 {
   "name": "lewura-web",
+  "version": "1.0.0",
   "private": true,
-  "description": "Static host for the Lewura single-page client + API proxy",
+  "description": "Lewura guest and host web application built with Next.js and React",
   "scripts": {
-    "start": "node server.js",
-    "build:site": "python3 ../scripts/build-site.py"
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start -H 0.0.0.0",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "lucide-react": "0.468.0",
+    "next": "15.5.7",
+    "react": "19.1.1",
+    "react-dom": "19.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "@types/react": "19.1.8",
+    "@types/react-dom": "19.1.7",
+    "eslint": "9.17.0",
+    "eslint-config-next": "15.5.7",
+    "typescript": "5.7.2"
   }
 }
