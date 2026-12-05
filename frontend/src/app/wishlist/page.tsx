@@ -20,8 +20,8 @@ export default function WishlistPage() {
       setIsLoading(true);
       try {
         const results = await Promise.all(
-          listingIds.map((id) => apiFetch<{ items?: ListingSummary[]; listing?: ListingSummary }>("/api/listings/" + id)
-            .then((result) => result.listing || null)
+          listingIds.map((id) => apiFetch<{ items?: ListingSummary[]; listing?: ListingSummary; photos?: string[] }>("/api/listings/" + id)
+            .then((result) => result.listing ? { ...result.listing, cover: result.listing.cover || result.photos?.[0] || null } : null)
             .catch(() => null)),
         );
         if (active) setListings(results.filter((item): item is ListingSummary => Boolean(item)));

@@ -27,7 +27,13 @@ export default function ServicesPage() {
     setIsLoading(true);
     setError("");
     try {
-      const result = await apiFetch<{ items: Provider[] }>("/api/providers");
+      const current = new URLSearchParams(window.location.search);
+      const filters = new URLSearchParams();
+      if (current.get("category")) filters.set("cat", current.get("category") || "");
+      if (current.get("area")) filters.set("area", current.get("area") || "");
+      if (current.get("q")) filters.set("q", current.get("q") || "");
+      const suffix = filters.toString() ? "?" + filters.toString() : "";
+      const result = await apiFetch<{ items: Provider[] }>("/api/providers" + suffix);
       setProviders(result.items || []);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "We couldn't load providers.");

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Mail, ShieldCheck, UserRound } from "lucide-react";
-import { apiFetch, jsonBody } from "@/lib/api/client";
+import { ApiError, apiFetch, jsonBody } from "@/lib/api/client";
 import type { ApiSession } from "@/lib/api/types";
 import { useAuth } from "@/components/auth-provider";
 
@@ -35,7 +35,7 @@ export default function SignupPage() {
       setStep("code");
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "We couldn't start sign-up.";
-      setError(message.toLowerCase().includes("conflict") || message.toLowerCase().includes("exists")
+      setError((cause instanceof ApiError && cause.code === "exists") || message.toLowerCase().includes("conflict") || message.toLowerCase().includes("exists")
         ? "An account already exists with this email. Please log in instead."
         : message);
     } finally {

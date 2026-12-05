@@ -27,7 +27,7 @@ export function SiteFooter() {
             <h3>Support</h3>
             <Link href="/messages">Messages</Link>
             <Link href="/profile">My profile</Link>
-            <a href="mailto:support@lewura.com">Contact support</a>
+            <Link href="/messages">Contact support</Link>
           </div>
         </div>
         <div className="footer-bottom">
