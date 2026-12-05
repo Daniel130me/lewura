@@ -14,7 +14,7 @@ export function SiteFooter() {
             <h3>Explore</h3>
             <Link href="/">Stays</Link>
             <Link href="/services">Services</Link>
-            <a href="/#how-it-works">How it works</a>
+            <Link href="/#how-it-works">How it works</Link>
             <Link href="/agent">Agent programme</Link>
           </div>
           <div className="footer-column">

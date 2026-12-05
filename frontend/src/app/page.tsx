@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowRight, BedDouble, CarFront, ChefHat, CircleCheck, MapPin,
-  Search, ShieldCheck, Sparkles, Star, Users,
+  ArrowRight, BedDouble, CarFront, ChefHat, CircleCheck,
+  Search, ShieldCheck, Sparkles, Users,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api/client";
 import type { ListingSummary } from "@/lib/api/types";
@@ -181,7 +181,7 @@ export default function HomePage() {
           <div className="feature-band">
             <div>
               <span className="eyebrow" style={{ color: "#c9baff" }}>PARTNER WITH LEWURA</span>
-              <h2>Turn what you offer into someone's next great experience.</h2>
+              <h2>Turn what you offer into someone&apos;s next great experience.</h2>
               <p>Whether you manage beautiful apartments, provide airport transfers or deliver exceptional concierge services, Lewura helps you connect with guests looking for trusted providers.</p>
               <Link className="btn btn--light" href="/host">Become a provider <ArrowRight size={16} /></Link>
             </div>

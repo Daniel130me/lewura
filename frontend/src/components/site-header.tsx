@@ -38,7 +38,7 @@ export function SiteHeader() {
         <nav className="desktop-nav" aria-label="Main navigation">
           <Link href="/">Stays</Link>
           <Link href="/services">Services</Link>
-          <a href="/#how-it-works">How it works</a>
+          <Link href="/#how-it-works">How it works</Link>
           <Link href="/host">Become a provider</Link>
         </nav>
 
@@ -81,7 +81,7 @@ export function SiteHeader() {
         <nav className="mobile-menu" aria-label="Mobile navigation">
           <Link href="/" onClick={() => setMenuOpen(false)}>Stays</Link>
           <Link href="/services" onClick={() => setMenuOpen(false)}>Services</Link>
-          <a href="/#how-it-works" onClick={() => setMenuOpen(false)}>How it works</a>
+          <Link href="/#how-it-works" onClick={() => setMenuOpen(false)}>How it works</Link>
           <Link href="/host" onClick={() => setMenuOpen(false)}>Become a provider</Link>
           <Link href="/agent" onClick={() => setMenuOpen(false)}>Agent programme</Link>
           {user ? (

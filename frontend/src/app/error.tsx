@@ -14,7 +14,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
       <div className="empty-state">
         <div className="empty-state__icon"><AlertCircle size={23} /></div>
         <h1>Something went wrong</h1>
-        <p>We couldn't load this part of Lewura. Please try again.</p>
+        <p>We could not load this part of Lewura. Please try again.</p>
         <div className="row">
           <button className="btn" type="button" onClick={() => reset()}>Try again</button>
           <Link className="btn btn--outline" href="/">Go home</Link>

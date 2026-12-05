@@ -88,7 +88,7 @@ export default function SignupPage() {
         <div style={{ marginTop: 24 }}>
           <span className="eyebrow">Join Lewura</span>
           <h1>Create your account</h1>
-          <p className="form-card__intro">A few quick steps and you're ready to plan your trip.</p>
+          <p className="form-card__intro">A few quick steps and you&apos;re ready to plan your trip.</p>
         </div>
 
         <div className="signup-progress">
@@ -147,7 +147,7 @@ export default function SignupPage() {
               <input id="new-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" />
               <span className="form-hint">Use at least 8 characters.</span>
             </div>
-            <div className="form-hint"><ShieldCheck size={14} /> Your account details are handled by Lewura's existing secure API.</div>
+            <div className="form-hint"><ShieldCheck size={14} /> Your account details are handled by Lewura&apos;s existing secure API.</div>
             <button className="btn" type="submit" disabled={isSubmitting}>{isSubmitting ? "Creating account..." : "Create account"}</button>
           </form>
         ) : null}
