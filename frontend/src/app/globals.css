@@ -142,7 +142,7 @@ h1, h2, h3, h4 { letter-spacing: -0.035em; }
 .desktop-nav { display: flex; align-items: center; gap: 30px; }
 .desktop-nav a { color: #494452; font-size: 13px; font-weight: 700; }
 .desktop-nav a:hover, .desktop-nav a[aria-current="page"] { color: var(--purple); }
-.header-actions { display: flex; justify-content: end; align-items: center; gap: 9px; }
+.header-actions { display: flex; justify-content: flex-end; align-items: center; gap: 9px; }
 .icon-button {
   display: inline-grid;
   width: 42px;
@@ -475,7 +475,7 @@ h1, h2, h3, h4 { letter-spacing: -0.035em; }
   .trust-item { font-size: 10px; }
   .page-section { padding: 46px 0; }
   .section-title { align-items: flex-start; flex-direction: column; gap: 10px; }
-  .section-title__action { align-self: start; }
+  .section-title__action { align-self: flex-start; }
   .listing-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
   .listing-card { border-radius: 15px; }
   .listing-card__image { aspect-ratio: 1.15 / 1; }
@@ -590,7 +590,7 @@ h1, h2, h3, h4 { letter-spacing: -0.035em; }
 .conversation-heading p { margin: 0; font-size: 11px; }
 .conversation-messages { display: flex; min-height: 300px; flex: 1; flex-direction: column; align-items: flex-start; gap: 10px; padding: 18px 0; }
 .message-bubble { max-width: min(78%, 460px); padding: 11px 13px; border-radius: 14px 14px 14px 4px; background: #f1eef7; font-size: 12px; overflow-wrap: anywhere; }
-.message-bubble.mine { align-self: end; border-radius: 14px 14px 4px 14px; background: var(--purple-soft); color: var(--purple-dark); }
+.message-bubble.mine { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: var(--purple-soft); color: var(--purple-dark); }
 .message-bubble small { display: block; margin-top: 6px; color: var(--muted); font-size: 9px; }
 .conversation-form { display: flex; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .conversation-form input { min-width: 0; flex: 1; padding: 12px; border: 1px solid var(--line); border-radius: 12px; outline: 0; }
