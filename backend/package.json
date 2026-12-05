@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "npx prisma migrate resolve --applied 20261203191548_kyc_escrow_weekend && npx prisma migrate resolve --applied 20261203191807_bank_reviewedby && npx prisma migrate resolve --applied 20261204090000_chat_threads && npx prisma migrate resolve --applied 20261204110328_payment_status_pending_success && npx prisma migrate resolve --applied 20261204130000_drop_simulated_paid_add_bank_code && npx prisma migrate deploy && tsc -p tsconfig.json",
+    "build": "npm run verify:r2 && tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "db:migrate": "prisma migrate dev",
