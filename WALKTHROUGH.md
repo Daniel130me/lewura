@@ -1,83 +1,168 @@
-# Lewura — Full-Stack Walkthrough
+# Lewura frontend migration walkthrough
 
-The attached prototype (`upload/lewura.html`) **is** the site. The web tier
-serves it verbatim — same markup, same CSS, same behaviour, same copy — and a
-small adapter wires its persistence seams to the real backend. There is no
-re-implementation of the UI, so it cannot drift from the design again.
+Lewura now uses a Next.js App Router frontend written in strict TypeScript and
+styled with Tailwind CSS. The Express, Prisma, Neon, R2, authentication, and
+payment backend in `backend/` remains unchanged.
 
-```
-upload/lewura.html ──build-site.py (20 source patches)──▶ frontend/public/index.html
-frontend/public/adapter.js  ── LWAPI / LWsync / LWboot: fail-open API bridge
-frontend/server.js          ── static host :3000 + /api proxy → :4000
-backend/  Express 5 + Prisma ── Neon Postgres, auth, sync store, R2 uploads
-```
+The generated `frontend/public/index.html`, `adapter.js`, and custom static
+`server.js` were removed. There is no localStorage fallback and no second data
+model in the browser. The frontend calls the backend's existing REST contracts.
 
-## 1. Run it
+## 1. Architecture
 
-```bash
-# terminal 1 — API (port 4000)
-cd backend && npm install && npm run dev
-
-# terminal 2 — site (port 3000, proxies /api/* to :4000)
-cd frontend && node server.js
-
-# after changing the prototype or the patches — rebuild the client
-cd frontend && npm run build:site
+```text
+Browser
+  └─ Next.js App Router (:3000)
+       ├─ Server Components: public/SEO pages
+       ├─ Client Components: forms and account interactions only
+       ├─ Tailwind CSS v4 utilities
+       └─ /api/* same-origin rewrite
+            └─ Express API (:4000)
+                 ├─ Prisma + Neon Postgres
+                 ├─ Cloudflare R2 / local upload fallback
+                 └─ httpOnly cookie authentication
 ```
 
-Demo accounts (password `LewuraDemo123!` for all):
+Important boundaries:
 
-| Account | Role |
-| --- | --- |
-| `demo.guest@lewura.test` | guest booking flows |
-| `demo.host@lewura.test` | host workspace (has seed listings in the client data) |
-| `demo.admin@lewura.test` | admin review console at `#/admin` |
+- `frontend/src/app` owns routes, layouts, metadata, sitemap, and robots rules.
+- `frontend/src/components` owns reusable UI and isolated interactive features.
+- `frontend/src/lib/api.ts` is the only public server-side API transport.
+- `frontend/src/lib/browser-api.ts` is the only browser API transport.
+- `frontend/src/lib/types.ts` contains frontend representations of API responses.
+- `frontend/src/lib/site.ts` is the single source for public brand/site values.
+- `frontend/next.config.ts` owns the API rewrite and response security headers.
 
-Sign up journeys: **Log in** uses the auth modal against the real API
-(password grant); **Sign up** goes through the 4-step onboarding
-(email → 4-digit code shown in the prototype's banner → password → profile
-with NIN) and creates the same real account.
+## 2. Run locally
 
-## 2. What is real vs simulated
+```powershell
+# Terminal 1 — API
+cd backend
+npm install
+npm run dev
 
-Wired to the backend (invisible to the UI — the prototype's labels stay):
+# Terminal 2 — Next.js frontend
+cd frontend
+Copy-Item .env.example .env.local
+npm install
+npm run dev
+```
 
-- **Accounts & sessions** — `#/onboarding` and the login modal hit
-  `/api/auth/onboard/*` and the Supabase-shaped `/api/auth/v1/*` surface the
-  client already spoke (password grant, verify, refresh, `/rest/v1/profiles`).
-  The session cookie also restores logins after localStorage wipes.
-- **Bookings** — the client's booking documents sync to `/api/sync/bookings`
-  (debounced push, merge-by-id pull). Each booking carries a stable listing
-  reference (`_lsid`) so restores remap indices even when the merged listing
-  count changes.
-- **Wishlist** — synced as stable `{i, sid}` refs, remapped on pull.
-- **Listings & the wizard** — created listings sync to
-  `/api/sync/listings`; photos and the utility bill upload to **R2** and come
-  back as stable `/api/files/<key>` URLs (302 → presigned GET).
-- **Admin review console** — decisions persist via `/api/sync/decisions`
-  (admin role enforced server-side; `demo.admin` has it). Resubmits and
-  calendar block-dates persist too.
-- **Host state across devices** — provider registration and bank details are
-  restored from the server at boot (`/api/sync/provider-app`, `/api/sync/bank`).
+Open `http://localhost:3000`.
 
-Simulated by design (exactly as the prototype labels them): payment capture,
-escrow, payout ledger/withdrawals, review writing, email/SMS delivery (codes
-are shown in the UI), provider acceptance of service bookings.
+Production validation and startup:
 
-## 3. Verification (this build)
+```powershell
+cd frontend
+npm run typecheck
+npm run build
+npm start
+```
 
-- `scripts/e2e-api-test.py` — **27/27**: onboarding journey, password grant,
-  refresh, profiles, bad-password path, listing create with R2 photo upload +
-  `/api/files` redirect, bookings/wishlist/bank round-trips, provider app,
-  demand capture, admin approve + non-admin 403, resubmit, blocks, auth gates.
-- `scripts/browser-e2e.js` (Playwright, real client) — **27/27**, zero
-  uncaught page errors and zero unexpected API errors: signup onboarding →
-  become host → full 11-step wizard (bill + 5 photos to R2) → **localStorage
-  wipe** → cookie session + host status + listing restored from the server →
-  booking with simulated payment → admin approval → host sees Verified + Live.
+## 3. Routes
 
-## 4. Known limitations
+Public, indexable routes:
 
-Same as the prototype's own labels plus: no email/SMS provider (codes render
-in the UI), no payment/escrow/payout rails, no review writing, wizard drafts
-("Save & Skip") stay browser-local by design.
+- `/` — server-rendered landing page with featured stays and services.
+- `/stays` — filterable, server-rendered listing results.
+- `/stays/[id]` — dynamic listing metadata, structured data, gallery, rules,
+  amenities, reviews, wishlist action, and reservation form.
+- `/services` — provider discovery and service booking requests.
+- `/about`, `/terms`, `/privacy` — supporting information and legal drafts.
+
+Private or transactional routes (`noindex`):
+
+- `/login`, `/signup` — cookie-based login and email verification signup.
+- `/trips` — guest booking and service request history.
+- `/payment-return` — verified Flutterwave return handling and trip update.
+- `/wishlist` — saved active listings.
+- `/inbox` — paid-booking guest and host conversations.
+- `/profile` — account details and logout.
+- `/host` — host metrics and property list.
+- `/host/new` — typed property creation with R2 presigned uploads.
+- `/agent` — activation, referral links, promotion catalogue, and stats.
+- `/admin` — platform commission and agent account controls.
+
+## 4. SEO implementation
+
+- Root and page-level Metadata API configuration.
+- Dynamic title, description, canonical URL, and social image for each stay.
+- `LodgingBusiness` JSON-LD on stay pages and `Organization` JSON-LD globally.
+- Dynamic `sitemap.xml` containing active listing URLs.
+- `robots.txt` allows public discovery pages and blocks account/API routes.
+- Semantic headings, landmarks, link-based navigation, descriptive image alt text,
+  a skip link, and server-rendered public content.
+- A branded 404 plus loading and recoverable error states.
+
+Set `NEXT_PUBLIC_SITE_URL` to the production HTTPS origin before deployment so
+canonical URLs, robots, sitemap, and structured data use the correct domain.
+
+## 5. Security and performance
+
+- Authentication stays in the backend's httpOnly cookie; no token is persisted
+  in localStorage.
+- The frontend uses a same-origin API rewrite, avoiding browser-visible backend
+  configuration and preserving cookie behavior.
+- Response headers disable MIME sniffing, restrict referrer leakage, and deny
+  unused camera, microphone, and geolocation permissions.
+- Redirect destinations after login are accepted only when they begin with a
+  single-site path.
+- Uploads use backend-generated presigned URLs. The browser validates MIME type
+  and the server-provided file-size ceiling before upload.
+- Public API reads use a 60-second Next.js revalidation window. Shared server
+  transport prevents components from duplicating fetch/query implementations.
+- Public pages default to Server Components. Only nine focused interactive
+  files opt into client rendering.
+- Tailwind generates static CSS at build time; there are no runtime styling
+  libraries, inline style attributes, or CSS modules.
+- The server-only `/internal/chat/*` compatibility route reads the httpOnly session
+  and forwards it as the bearer credential expected by the legacy chat router;
+  the token never reaches client JavaScript.
+
+## 6. Verification performed
+
+```text
+npm install       PASS — 0 dependency vulnerabilities
+npm run typecheck PASS — strict TypeScript, no errors
+npm run build     PASS — optimized Next.js 16.5.1 production build
+runtime smoke     PASS — /, /robots.txt, and /sitemap.xml return HTTP 200
+SEO smoke         PASS — initial HTML contains the primary heading/description
+robots smoke      PASS — private /host route is disallowed
+sitemap smoke     PASS — stay discovery URLs are present
+style audit       PASS — no style=, <style>, .style.*, or CSS modules
+legacy audit      PASS — no application HTML or JavaScript files remain
+```
+
+## 7. AGENTS.md implementation check
+
+- **Readable / easy for beginners:** Routes follow Next.js conventions; API
+  calls, types, reusable UI, and interactive features have separate folders.
+- **Well-structured / extendable:** Shared transports and response types keep a
+  new page from reimplementing fetch/error behavior. Features can be extended
+  without editing a monolithic entrypoint.
+- **Comments where logic is non-obvious:** Server caching, dynamic backend image
+  handling, upload security, and API boundaries have focused comments. Obvious
+  JSX is left self-explanatory.
+- **Query/performance optimisation:** The frontend makes one endpoint request
+  per page concern, fetches independent homepage data in parallel, caches public
+  server reads, and relies on the backend's existing aggregate/select queries.
+- **Security prioritised:** Cookies remain httpOnly, private routes are noindex,
+  redirects are constrained, uploads are validated, and security headers are
+  applied centrally.
+- **No magic values / hard-coded assumptions:** Site origin and API origin are
+  environment-driven; brand/site values and supported cities are centralised.
+  Backend validation remains authoritative for money, dates, availability, and
+  listing constraints.
+- **No over-engineering:** No global client state library, UI dependency, CSS
+  runtime, or duplicate backend layer was added.
+- **Non-standard implementations flagged:** Native `<img>` is intentionally used
+  for listing photos because backend/R2 signed URLs can use deployment-specific
+  hosts. The server-only chat credential adapter exists because chat predates the
+  cookie-auth API convention; it should be removed once chat reads `req.user`.
+  Legal copy is explicitly marked as a draft requiring counsel. The backend's
+  simulated or incomplete external integrations remain documented in
+  `backend/README.md`.
+
+The implementation meets the requested maintainability, security, performance,
+SEO, TypeScript, and Tailwind requirements. The backend remains the source of
+truth for domain rules and sensitive operations.
