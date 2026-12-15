@@ -1,13 +1,12 @@
 import type { Metadata, Viewport } from 'next';
-import { Geist, Newsreader } from 'next/font/google';
+import { Plus_Jakarta_Sans } from 'next/font/google';
 import { Footer } from '@/components/footer';
 import { Header } from '@/components/header';
 import { StructuredData } from '@/components/structured-data';
 import { siteConfig } from '@/lib/site';
 import './globals.css';
 
-const geist = Geist({ subsets: ['latin'], variable: '--font-geist-sans', display: 'swap' });
-const newsreader = Newsreader({ subsets: ['latin'], variable: '--font-newsreader', display: 'swap' });
+const jakarta = Plus_Jakarta_Sans({ subsets: ['latin'], variable: '--font-jakarta', display: 'swap' });
 
 export const viewport: Viewport = { themeColor: '#6848e8', colorScheme: 'light' };
 
@@ -35,7 +34,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html className={`${geist.variable} ${newsreader.variable}`} lang="en">
+    <html className={jakarta.variable} lang="en">
       <body className="min-h-dvh font-sans antialiased">
         <a className="fixed left-4 top-4 z-50 -translate-y-24 rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white focus:translate-y-0" href="#main-content">Skip to content</a>
         <Header />

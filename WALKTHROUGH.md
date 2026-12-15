@@ -8,6 +8,12 @@ The generated `frontend/public/index.html`, `adapter.js`, and custom static
 `server.js` were removed. There is no localStorage fallback and no second data
 model in the browser. The frontend calls the backend's existing REST contracts.
 
+The approved static frontend remains the visual source of truth. The migration
+preserves its Plus Jakarta Sans typography, purple and gold palette, hero,
+search tabs, category rail, listing cards, authentication screens, stay detail
+layout, host workspace, and responsive composition. This is a technology
+migration, not a product redesign.
+
 ## 1. Architecture
 
 ```text
@@ -131,12 +137,17 @@ robots smoke      PASS — private /host route is disallowed
 sitemap smoke     PASS — stay discovery URLs are present
 style audit       PASS — no style=, <style>, .style.*, or CSS modules
 legacy audit      PASS — no application HTML or JavaScript files remain
+visual desktop    PASS — compared at 1024 × 625 with the approved references
+visual mobile     PASS — compared at 390 × 844 with the approved references
 ```
 
 ## 7. AGENTS.md implementation check
 
 - **Readable / easy for beginners:** Routes follow Next.js conventions; API
   calls, types, reusable UI, and interactive features have separate folders.
+- **Visual parity:** Shared design tokens live in Tailwind's theme, while the
+  approved screens are expressed as semantic React components. There is no
+  embedded legacy page, iframe, or duplicate runtime styling system.
 - **Well-structured / extendable:** Shared transports and response types keep a
   new page from reimplementing fetch/error behavior. Features can be extended
   without editing a monolithic entrypoint.
@@ -162,6 +173,9 @@ legacy audit      PASS — no application HTML or JavaScript files remain
   Legal copy is explicitly marked as a draft requiring counsel. The backend's
   simulated or incomplete external integrations remain documented in
   `backend/README.md`.
+  `StructuredData` uses React's `dangerouslySetInnerHTML` only for serialized
+  JSON-LD; this is the standard Next.js SEO pattern and never receives raw user
+  HTML.
 
 The implementation meets the requested maintainability, security, performance,
 SEO, TypeScript, and Tailwind requirements. The backend remains the source of

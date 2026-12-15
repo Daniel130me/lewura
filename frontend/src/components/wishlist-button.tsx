@@ -22,5 +22,5 @@ export function WishlistButton({ listingId }: { listingId: string }) {
     }
   }
 
-  return <button aria-label={saved ? 'Remove from wishlist' : 'Save to wishlist'} className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-4 py-2.5 text-sm font-semibold hover:bg-canvas disabled:opacity-50" disabled={pending} onClick={toggle} type="button"><Icon className={`size-4 ${saved ? 'fill-brand text-brand' : ''}`} name="heart" />{saved ? 'Saved' : 'Save'}</button>;
+  return <button aria-label={saved ? 'Remove from wishlist' : 'Save to wishlist'} className="inline-flex items-center gap-2 rounded-full border border-brand bg-white px-5 py-2.5 text-sm font-bold text-brand hover:bg-brand-soft disabled:opacity-50" disabled={pending} onClick={toggle} type="button"><Icon className={`size-4 ${saved ? 'fill-brand text-brand' : ''}`} name="heart" />{saved ? 'Saved' : 'Save'}</button>;
 }
