@@ -79,6 +79,7 @@ Public, indexable routes:
 Private or transactional routes (`noindex`):
 
 - `/login`, `/signup` — cookie-based login and email verification signup.
+- `/checkout` — authenticated booking summary and payment hand-off.
 - `/trips` — guest booking and service request history.
 - `/payment-return` — verified Flutterwave return handling and trip update.
 - `/wishlist` — saved active listings.
