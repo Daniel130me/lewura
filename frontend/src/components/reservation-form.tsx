@@ -26,7 +26,7 @@ export function ReservationForm({ listingId, maxGuests, petsAllowed, pricePerNig
         addOnIds: [],
         ...(agentCode ? { agentCode } : {}),
       });
-      router.push(`/trips?created=${encodeURIComponent(response.code)}`);
+      router.push(`/checkout?code=${encodeURIComponent(response.code)}`);
     } catch (caught) {
       if ('status' in (caught as object) && (caught as { status: number }).status === 401) {
         router.push(`/login?next=${encodeURIComponent(`/stays/${listingId}`)}`);

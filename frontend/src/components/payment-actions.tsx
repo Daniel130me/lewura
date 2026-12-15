@@ -20,7 +20,7 @@ export function PaymentButton({ code }: { code: string }) {
     }
   }
 
-  return <div><button className="mt-3 rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white disabled:opacity-50" disabled={pending} onClick={pay} type="button">{pending ? 'Opening payment…' : 'Pay now'}</button>{error ? <p className="mt-2 max-w-44 text-xs text-red-700" role="alert">{error}</p> : null}</div>;
+  return <div><button className="mt-4 w-full rounded-full bg-brand px-5 py-3 text-xs font-bold text-white disabled:opacity-50" disabled={pending} onClick={pay} type="button">{pending ? 'Opening payment…' : 'Next'}</button>{error ? <p className="mt-2 text-xs text-red-700" role="alert">{error}</p> : null}</div>;
 }
 
 export function PaymentReturn() {
