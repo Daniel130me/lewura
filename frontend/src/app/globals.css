@@ -1,18 +1,19 @@
 @import "tailwindcss";
 
 @theme {
-  --color-ink: #15131b;
-  --color-muted: #6f6a78;
-  --color-canvas: #faf9f7;
+  --color-ink: #17151c;
+  --color-muted: #6b6776;
+  --color-canvas: #fafaf9;
   --color-surface: #ffffff;
-  --color-line: #e7e2ea;
-  --color-brand: #6848e8;
-  --color-brand-dark: #4e32c1;
-  --color-brand-soft: #eee9ff;
-  --color-gold: #b9842f;
-  --font-sans: var(--font-geist-sans);
-  --font-display: var(--font-newsreader);
-  --shadow-soft: 0 18px 55px rgba(46, 36, 67, 0.1);
+  --color-line: #e8e5ee;
+  --color-brand: #6d4aff;
+  --color-brand-dark: #4328a6;
+  --color-brand-soft: #f0ecff;
+  --color-gold: #e2b04e;
+  --color-success: #0b6b4b;
+  --font-sans: var(--font-jakarta);
+  --font-display: var(--font-jakarta);
+  --shadow-soft: 0 10px 40px rgba(67, 40, 166, 0.13);
 }
 
 html {
@@ -22,6 +23,14 @@ html {
 body {
   background: var(--color-canvas);
   color: var(--color-ink);
+  overflow-x: hidden;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
 }
 
 ::selection {
@@ -32,4 +41,14 @@ body {
 :focus-visible {
   outline: 3px solid color-mix(in srgb, var(--color-brand) 55%, transparent);
   outline-offset: 3px;
+}
+
+body:has(.auth-page) > header,
+body:has(.auth-page) > footer {
+  display: none;
+}
+
+body:has(.host-workspace) > header,
+body:has(.host-workspace) > footer {
+  display: none;
 }
