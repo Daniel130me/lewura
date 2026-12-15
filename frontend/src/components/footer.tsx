@@ -1,17 +1,53 @@
-import Link from 'next/link';
-import { Logo } from '@/components/logo';
-import { siteConfig } from '@/lib/site';
+import Link from "next/link";
+import { Logo } from "@/components/logo";
 
 export function Footer() {
   return (
-    <footer className="mt-8 bg-ink px-[5vw] py-12 text-white/80">
-      <div className="mx-auto grid max-w-7xl gap-8 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1.6fr]">
-        <div><Logo light /><p className="mt-3 max-w-sm text-xs leading-6 text-white/60">Ilé + Wúrà — a trusted home, worth its weight in gold.</p></div>
-        <nav className="grid content-start gap-2 text-sm" aria-label="Explore"><Link href="/about">About Lewura</Link><Link href="/stays">Stays</Link><Link href="/services">Services</Link><Link href="/host">Become a Provider</Link></nav>
-        <nav className="grid content-start gap-2 text-sm" aria-label="Help and legal"><a href={`mailto:${siteConfig.email}`}>Help Centre</a><a href={`mailto:${siteConfig.email}`}>Contact</a><Link href="/terms">Terms &amp; Conditions</Link><Link href="/privacy">Privacy &amp; Cancellation Policy</Link></nav>
-        <form action="#" className="content-start"><label className="text-sm font-bold" htmlFor="newsletter-email">Get the latest deals and updates</label><div className="mt-2 flex"><input className="min-w-0 flex-1 rounded-l-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm text-white outline-none focus:border-brand" id="newsletter-email" type="email" placeholder="Enter your email address" /><button className="rounded-r-xl bg-brand px-4 font-bold text-white" type="submit" aria-label="Subscribe">→</button></div></form>
+    <footer>
+      <div className="ft">
+        <div className="fb">
+          <Logo light className="footer-logo" />
+          <p>Ilé + Wúrà: a trusted home, worth its weight in gold.</p>
+          <form action="/">
+            <b>Get the latest deals and updates</b>
+            <div className="nl">
+              <input
+                type="email"
+                required
+                placeholder="Enter your email address"
+                aria-label="Email address"
+              />
+              <button type="submit" aria-label="Subscribe">
+                →
+              </button>
+            </div>
+          </form>
+        </div>
+        <div className="fc2">
+          <div>
+            <h4>Explore</h4>
+            <Link href="/#stays">Stays</Link>
+            <Link href="/services">Services</Link>
+            <Link href="/#how">How it works</Link>
+            <Link href="/host">Become a Provider</Link>
+          </div>
+          <div>
+            <h4>Support</h4>
+            <Link href="/about">Help Centre</Link>
+            <Link href="/about">Contact</Link>
+          </div>
+          <div>
+            <h4>Legal</h4>
+            <Link href="/terms">Terms &amp; Conditions</Link>
+            <Link href="/privacy">Privacy Policy</Link>
+            <Link href="/privacy">Cancellation Policy</Link>
+          </div>
+        </div>
       </div>
-      <p className="mx-auto mt-8 max-w-7xl text-xs text-white/40">© {new Date().getFullYear()} Lewura. Sample listings, prices and ratings are illustrative placeholders. Photos from Unsplash contributors.</p>
+      <p className="fcp">
+        © 2026 Lewura. Sample listings, prices, ratings and testimonials are
+        illustrative placeholders. Photos from Unsplash contributors.
+      </p>
     </footer>
   );
 }
