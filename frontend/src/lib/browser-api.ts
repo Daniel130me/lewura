@@ -1,18 +1,24 @@
-import type { ApiErrorBody } from '@/lib/types';
+import type { ApiErrorBody } from "@/lib/types";
 
 export class BrowserApiError extends Error {
-  constructor(public readonly status: number, public readonly body: ApiErrorBody) {
-    super(body.message ?? 'The request could not be completed.');
+  constructor(
+    public readonly status: number,
+    public readonly body: ApiErrorBody,
+  ) {
+    super(body.message ?? "The request could not be completed.");
   }
 }
 
-export async function browserApi<T>(path: string, init?: RequestInit): Promise<T> {
+export async function browserApi<T>(
+  path: string,
+  init?: RequestInit,
+): Promise<T> {
   const response = await fetch(path, {
     ...init,
-    credentials: 'include',
+    credentials: "include",
     headers: {
-      accept: 'application/json',
-      ...(init?.body ? { 'content-type': 'application/json' } : {}),
+      accept: "application/json",
+      ...(init?.body ? { "content-type": "application/json" } : {}),
       ...init?.headers,
     },
   });
@@ -23,5 +29,8 @@ export async function browserApi<T>(path: string, init?: RequestInit): Promise<T
 }
 
 export function postJson<T>(path: string, body?: unknown): Promise<T> {
-  return browserApi(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
+  return browserApi(path, {
+    method: "POST",
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 }

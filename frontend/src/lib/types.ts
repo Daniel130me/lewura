@@ -13,7 +13,7 @@ export type ListingSummary = {
   cautionFee: number;
   weekendPrice: number | null;
   weekendPct?: number | null;
-  discount: 'NONE' | 'NEW_LISTING' | 'WEEKLY' | 'MONTHLY';
+  discount: "NONE" | "NEW_LISTING" | "WEEKLY" | "MONTHLY";
   rating: number | null;
   reviewCount: number;
   featured: boolean;
@@ -84,7 +84,7 @@ export type User = {
 export type BookingSummary = {
   id: string;
   code: string;
-  kind: 'STAY' | 'SERVICE';
+  kind: "STAY" | "SERVICE";
   status: string;
   checkIn: string | null;
   checkOut: string | null;
@@ -92,12 +92,21 @@ export type BookingSummary = {
   scheduledTime: string | null;
   totalAmount: number;
   createdAt: string;
-  listing: { id: string; title: string; city: string; propertyType: string; cover: string | null } | null;
+  listing: {
+    id: string;
+    title: string;
+    city: string;
+    propertyType: string;
+    cover: string | null;
+  } | null;
   provider: { id: string; name: string; category: number; unit: string } | null;
 };
 
 export type HostOverview = {
-  listings: Record<'draft' | 'pending' | 'active' | 'rejected' | 'suspended', number>;
+  listings: Record<
+    "draft" | "pending" | "active" | "rejected" | "suspended",
+    number
+  >;
   paidBookings: number;
   earningsTotal: number;
   heldAmount: number;
@@ -105,4 +114,8 @@ export type HostOverview = {
   upcomingCheckIns: number;
 };
 
-export type ApiErrorBody = { error?: string; message?: string; details?: string[] };
+export type ApiErrorBody = {
+  error?: string;
+  message?: string;
+  details?: string[];
+};

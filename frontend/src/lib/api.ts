@@ -1,11 +1,14 @@
-import 'server-only';
+import "server-only";
 
-import type { ListingResponse, ListingSummary, Provider } from '@/lib/types';
+import type { ListingResponse, ListingSummary, Provider } from "@/lib/types";
 
-const apiOrigin = process.env.API_ORIGIN ?? 'http://127.0.0.1:4000';
+const apiOrigin = process.env.API_ORIGIN ?? "http://127.0.0.1:4000";
 
 export class ServerApiError extends Error {
-  constructor(public readonly status: number, message: string) {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -17,17 +20,22 @@ export class ServerApiError extends Error {
 export async function serverApi<T>(path: string, revalidate = 60): Promise<T> {
   const response = await fetch(`${apiOrigin}${path}`, {
     next: { revalidate },
-    headers: { accept: 'application/json' },
+    headers: { accept: "application/json" },
   });
 
   if (!response.ok) {
-    throw new ServerApiError(response.status, `API request failed with status ${response.status}`);
+    throw new ServerApiError(
+      response.status,
+      `API request failed with status ${response.status}`,
+    );
   }
 
   return response.json() as Promise<T>;
 }
 
-export async function getListings(query = ''): Promise<{ items: ListingSummary[]; total: number }> {
+export async function getListings(
+  query = "",
+): Promise<{ items: ListingSummary[]; total: number }> {
   return serverApi(`/api/listings${query}`);
 }
 
@@ -35,6 +43,8 @@ export async function getListing(id: string): Promise<ListingResponse> {
   return serverApi(`/api/listings/${encodeURIComponent(id)}`);
 }
 
-export async function getProviders(query = ''): Promise<{ items: Provider[]; total: number }> {
+export async function getProviders(
+  query = "",
+): Promise<{ items: Provider[]; total: number }> {
   return serverApi(`/api/providers${query}`);
 }

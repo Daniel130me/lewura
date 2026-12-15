@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./prototype.css";
 
 @theme {
   --color-ink: #17151c;
@@ -45,6 +46,11 @@ textarea {
 
 body:has(.auth-page) > header,
 body:has(.auth-page) > footer {
+  display: none;
+}
+
+body:has(.auth-page) > .bn,
+body:has(.host-workspace) > .bn {
   display: none;
 }
 
