@@ -6,6 +6,7 @@ import { useState } from "react";
 import { postJson } from "@/lib/browser-api";
 
 type Step = "email" | "verify" | "password";
+const VERIFICATION_CODE_LENGTH = 4;
 
 export function SignupForm() {
   const router = useRouter();
@@ -77,8 +78,11 @@ export function SignupForm() {
             <strong className="text-ink">{email}</strong>.
           </p>
           {devCode ? (
-            <p className="rounded-xl bg-brand-soft p-3 text-sm text-brand-dark">
-              Development code: <strong>{devCode}</strong>
+            <p
+              className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+              role="status"
+            >
+              Temporary verification code: <strong>{devCode}</strong>
             </p>
           ) : null}
           <label className="text-sm font-semibold">
@@ -87,8 +91,9 @@ export function SignupForm() {
               autoComplete="one-time-code"
               className="mt-2 block w-full rounded-xl border border-line bg-white px-4 py-3 font-mono text-lg tracking-[0.3em] outline-none focus:border-brand"
               inputMode="numeric"
-              maxLength={6}
+              maxLength={VERIFICATION_CODE_LENGTH}
               name="code"
+              pattern={`[0-9]{${VERIFICATION_CODE_LENGTH}}`}
               required
             />
           </label>
