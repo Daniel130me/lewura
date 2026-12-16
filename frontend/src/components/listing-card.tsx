@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CardWishlistButton } from "@/components/card-wishlist-button";
 import { PrototypeIcon } from "@/components/prototype-icon";
 import type { ListingSummary } from "@/lib/types";
 
@@ -15,9 +16,12 @@ export function formatNaira(value: number): string {
 
 export function ListingCard({ listing }: { listing: ListingSummary }) {
   return (
-    <article className="card rv in">
-      <Link href={`/stays/${listing.id}`}>
-        <div className="th listing-photo">
+    <article className="card rv">
+      <div className="th listing-photo">
+        <Link
+          href={`/stays/${listing.id}`}
+          aria-label={`View ${listing.title}`}
+        >
           {/* Backend image URLs can be signed and host-dependent, so a native image is intentional here. */}
           <img
             src={listing.cover ?? fallbackImage}
@@ -31,10 +35,10 @@ export function ListingCard({ listing }: { listing: ListingSummary }) {
           ) : (
             <b className="vb nv">Verification pending</b>
           )}
-          <span className="hb" aria-hidden="true">
-            <PrototypeIcon name="heart" size={22} />
-          </span>
-        </div>
+        </Link>
+        <CardWishlistButton listingId={listing.id} />
+      </div>
+      <Link href={`/stays/${listing.id}`}>
         <div className="cb">
           <div className="ct2">
             <h3>{listing.title}</h3>

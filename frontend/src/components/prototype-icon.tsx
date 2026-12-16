@@ -12,6 +12,7 @@ type IconName =
   | "bath"
   | "users"
   | "pin"
+  | "globe"
   | "star"
   | "check"
   | "menu"
@@ -76,6 +77,12 @@ const paths: Record<IconName, React.ReactNode> = {
     <>
       <path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z" />
       <circle cx="12" cy="9.5" r="2.5" />
+    </>
+  ),
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18" />
     </>
   ),
   star: (

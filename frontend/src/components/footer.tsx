@@ -1,14 +1,35 @@
+"use client";
+
 import Link from "next/link";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Logo } from "@/components/logo";
 
 export function Footer() {
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [message, setMessage] = useState("");
+
+  useEffect(
+    () => () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    },
+    [],
+  );
+
+  function subscribe(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    event.currentTarget.reset();
+    setMessage("Thanks — you're on the list!");
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    timeoutRef.current = setTimeout(() => setMessage(""), 2800);
+  }
+
   return (
     <footer>
       <div className="ft">
         <div className="fb">
           <Logo light className="footer-logo" />
           <p>Ilé + Wúrà: a trusted home, worth its weight in gold.</p>
-          <form action="/">
+          <form onSubmit={subscribe}>
             <b>Get the latest deals and updates</b>
             <div className="nl">
               <input
@@ -48,6 +69,9 @@ export function Footer() {
         © 2026 Lewura. Sample listings, prices, ratings and testimonials are
         illustrative placeholders. Photos from Unsplash contributors.
       </p>
+      <div className={`toast${message ? " on" : ""}`} role="status">
+        {message}
+      </div>
     </footer>
   );
 }
