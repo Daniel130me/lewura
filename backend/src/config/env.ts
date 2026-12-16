@@ -26,6 +26,13 @@ const EnvSchema = z.object({
   FRONTEND_ORIGIN: z.string().url().default('http://localhost:3000'),
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 chars'),
   NIN_PEPPER: z.string().min(16, 'NIN_PEPPER must be at least 16 chars'),
+
+  // Temporary launch fallback. Keep disabled unless the team has explicitly
+  // accepted that verification codes will be visible to the browser.
+  ALLOW_INSECURE_VERIFICATION_CODE_DISPLAY: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
 });
 
 const parsed = EnvSchema.safeParse(process.env);

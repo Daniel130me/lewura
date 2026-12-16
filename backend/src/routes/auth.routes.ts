@@ -27,8 +27,8 @@ import { startSignupSchema, verifyCodeSchema, credentialsSchema, profilePatchSch
  *
  * SIMULATED IMPLEMENTATIONS (flagged):
  * - Email delivery: no email provider is connected. The code is logged to
- *   the server console and, outside production, returned as `devCode` so
- *   the flow is completable end to end.
+ *   the server console and returned as `devCode` outside production. A
+ *   separately gated production fallback can expose it temporarily.
  * - NIN verification: accepted after format check (see lib/nin.ts).
  */
 
@@ -126,7 +126,9 @@ authRoutes.post('/api/auth/email', authLimiter, async (req, res) => {
   res.json({
     ok: true,
     next: 'verify' as const,
-    ...(isProd ? {} : { devCode: code }), // never leak codes in production
+    ...(!isProd || env.ALLOW_INSECURE_VERIFICATION_CODE_DISPLAY
+      ? { devCode: code }
+      : {}),
   });
 });
 
