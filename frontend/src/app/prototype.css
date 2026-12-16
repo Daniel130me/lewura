@@ -3433,6 +3433,9 @@
     display: grid;
     gap: 12px;
   }
+  .home-filter-form {
+    margin-top: 12px;
+  }
   .fm .f {
     margin-top: 0;
   }

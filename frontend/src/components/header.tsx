@@ -1,12 +1,53 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { Logo } from "@/components/logo";
 import { PrototypeIcon } from "@/components/prototype-icon";
 
 export function Header() {
+  const pathname = usePathname();
+  const menuRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [wishlistCount, setWishlistCount] = useState(0);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    function readCount() {
+      try {
+        const value = JSON.parse(
+          localStorage.getItem("lewura-anonymous-wishlist") ?? "[]",
+        );
+        setWishlistCount(Array.isArray(value) ? value.length : 0);
+      } catch {
+        setWishlistCount(0);
+      }
+    }
+
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setMenuOpen(false);
+    }
+
+    readCount();
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("lewura:wishlist", readCount);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("lewura:wishlist", readCount);
+    };
+  }, []);
 
   return (
     <header>
@@ -25,7 +66,7 @@ export function Header() {
             Sign up
           </Link>
         </span>
-        <div className="mw">
+        <div className="mw" ref={menuRef}>
           <button
             className="mb"
             type="button"
@@ -52,7 +93,7 @@ export function Header() {
             <hr className="mo" />
             <Link className="mi" href="/wishlist">
               <PrototypeIcon name="heart" />
-              Wishlist<span className="bd">0</span>
+              Wishlist<span className="bd">{wishlistCount}</span>
             </Link>
             <Link className="mi" href="/trips">
               <PrototypeIcon name="calendar" />

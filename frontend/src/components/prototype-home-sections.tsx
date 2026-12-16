@@ -29,7 +29,7 @@ export function PartnerSection() {
   return (
     <div className="pv">
       <section className="w">
-        <div className="pvg rv in">
+        <div className="pvg rv">
           <div>
             <span className="eyb">PARTNER WITH LEWURA</span>
             <h2>
@@ -154,7 +154,7 @@ export function TestimonialsSection() {
       <p className="experience-line">
         Real experiences. Greater confidence. Better-connected stays.
       </p>
-      <div className="tg3 rv in">
+      <div className="tg3 rv">
         {testimonials.map((item) => (
           <div className="tq" key={item.name}>
             <h3>{item.title}</h3>
@@ -185,7 +185,7 @@ export function VerificationSection() {
           </p>
         </div>
       </div>
-      <div className="a3 rv in">
+      <div className="a3 rv">
         <div className="tcd">
           <h3>Verified property</h3>
           <ul>
